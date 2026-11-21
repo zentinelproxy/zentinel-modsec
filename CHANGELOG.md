@@ -22,18 +22,25 @@ CRS conformance: 4,969 to 4,971 of 5,184 runnable cases.
   runs on, so the verdict matches C libinjection. Some inputs that matched
   before no longer do, and some that did not now do. A match reports the whole
   input (`TX:0` with `capture`), as ModSecurity v3 does, rather than a label.
-  CRS 941100 tests 2 and 3 now pass.
-- **Regex key selections fold ASCII only and match keys as bytes**, as
-  ModSecurity v3 compiles them (PCRE caseless, without UTF): `!ARGS:/^session/`
-  still leaves `SESSION`, and no longer leaves `ſession` (U+017F). `\w`, `\d`
-  and `.` are ASCII and single bytes there too.
+  CRS 941100 tests 2 and 3 now pass. (#105)
 
 ### Performance
 
 - `@detectXSS` takes about a third of the time per call on a mixed corpus of
   CRS payloads, libinjection test data and ordinary values (about 230 ns
   against 660 ns). Input with neither `<` nor `=` cannot be XSS for
-  libinjection and returns at once.
+  libinjection and returns at once. (#105)
+
+## [0.10.0] - 2026-11-21
+
+### Behavior changes
+
+- **Regex key selections fold ASCII only and match keys as bytes**, as
+  ModSecurity v3 compiles them (PCRE caseless, without UTF): `!ARGS:/^session/`
+  still leaves `SESSION`, and no longer leaves `ſession` (U+017F). `\w`, `\d`
+  and `.` are ASCII and single bytes there too.
+
+### Performance
 
 - A regex selection or exclusion (`ARGS:/^user/`, `!REQUEST_COOKIES:/__utm/`)
   is compiled once, as the rule is read, and one compiled program serves every
@@ -241,7 +248,8 @@ upgrading.
 0.1.2 through 0.6.0 are tagged in Git (`v0.1.2` ... `v0.6.0`); see the tags
 and the commit history for what each contains.
 
-[Unreleased]: https://github.com/zentinelproxy/zentinel-modsec/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/zentinelproxy/zentinel-modsec/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/zentinelproxy/zentinel-modsec/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/zentinelproxy/zentinel-modsec/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/zentinelproxy/zentinel-modsec/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/zentinelproxy/zentinel-modsec/compare/v0.7.0...v0.8.0

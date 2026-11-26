@@ -15,6 +15,8 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 ### Performance
 
+- Reuse numeric comparison results for unchanged shared TX defaults and materialize their audit records on first read.
+
 - Rules in the same phase reuse the buffer holding their matching values
   while preserving the order of match actions.
 - When only some targets of a rule can be present, rule evaluation also

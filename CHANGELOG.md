@@ -13,6 +13,20 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 CRS conformance: 4,979 of 5,184 runnable cases, unchanged. Performance only: matched rules and matched data are identical to 0.13.2 on the CRS regression corpus.
 
+### Performance
+
+- The matched-data records that the phase 1 rules prepared at load are shared
+  with each transaction until the caller reads them, instead of being copied
+  into every transaction; the transaction copies only the last record when it
+  still needs its variable and value. (#132)
+- A `multiMatch` rule tests the original value and then each changed
+  transformation stage as it is produced, and stops at the first qualifying
+  match, instead of building every changed stage first. (#133)
+- A rule whose request targets all need a collection or header that is absent
+  from the request is handled as a miss without resolving its targets. Count
+  targets, rules without targets, and targets outside the plan are evaluated as
+  before. (#134)
+
 ## [0.13.2] - 2026-11-26
 
 CRS conformance: 4,979 of 5,184 runnable cases, unchanged. Performance only: matched rules and matched data are identical to 0.13.1 on the CRS regression corpus.

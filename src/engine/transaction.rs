@@ -691,7 +691,7 @@ impl Transaction {
 
             // Evaluate rule
             let plan = plans.get(idx);
-            if !plan.is_some_and(|plan| plan.targets_absent(&self.widths)) {
+            if !plan.is_some_and(|plan| plan.rules_out_rule(&self.widths)) {
                 self.evaluate_rule(rule, plan, &mut matches)?;
             }
             let matched = !matches.is_empty();

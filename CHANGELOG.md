@@ -122,6 +122,10 @@ a minor release.
   resolves the same way.
 - `RequestData` gains `multipart: Option<MultipartFlags>`, and
   `variables::MultipartFlags` is exported.
+### Performance
+
+- Skip evaluating a rule when the request width bounds exclude every target.
+
 ## [0.13.3] - 2026-11-26
 
 CRS conformance: 4,979 of 5,184 runnable cases, unchanged. Performance only: matched rules and matched data are identical to 0.13.2 on the CRS regression corpus.

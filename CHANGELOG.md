@@ -119,6 +119,11 @@ a minor release.
   resolves the same way.
 - `RequestData` gains `multipart: Option<MultipartFlags>`, and
   `variables::MultipartFlags` is exported.
+### Performance
+
+- When only some targets of a rule can be present, rule evaluation also
+  skips the individual targets whose request collection or named header is
+  absent.
 
 ## [0.13.3] - 2026-11-26
 

@@ -15,6 +15,8 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 ### Performance
 
+- Skip impossible phrase searches on short ASCII targets and recognize dotted argument names when ruling out phrase and regex matches.
+
 - Rules in the same phase reuse the buffer holding their matching values
   while preserving the order of match actions.
 - When only some targets of a rule can be present, rule evaluation also

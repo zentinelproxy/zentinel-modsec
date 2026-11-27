@@ -110,6 +110,9 @@ a minor release.
   resolves the same way.
 - `RequestData` gains `multipart: Option<MultipartFlags>`, and
   `variables::MultipartFlags` is exported.
+### Added
+
+- An opt-in profile-guided release build trained with full CRS request workloads.
 
 ## [0.13.3] - 2026-11-26
 

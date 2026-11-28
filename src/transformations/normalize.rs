@@ -366,10 +366,7 @@ fn normalize_path(input: &str, win: bool) -> Cow<'_, str> {
     } else {
         // Whole segments and ASCII separators are removed, never part of a
         // character, so the bytes stay the text they were
-        Cow::Owned(
-            String::from_utf8(bytes)
-                .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()),
-        )
+        Cow::Owned(crate::bytes::text_from_vec(bytes))
     }
 }
 
@@ -762,9 +759,9 @@ impl Transformation for EscapeSeqDecode {
             out.push(b[i + 1]);
             i += 2;
         }
-        // A decoded byte that is not UTF-8 (`\xff`) is U+FFFD, as this crate's
-        // other decoders write it
-        Cow::Owned(String::from_utf8_lossy(&out).into_owned())
+        // A decoded byte that is not UTF-8 (`\xff`) is kept as itself
+        // (crate::bytes)
+        Cow::Owned(crate::bytes::text_from_vec(out))
     }
 
     // Every character but `\` is copied.

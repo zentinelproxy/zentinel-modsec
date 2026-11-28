@@ -284,6 +284,7 @@ substitutes for the other.
 | `multiMatch` runs the operator at every transformation stage | 4,975 |
 | `t:normalizePath`, `t:normalizePathWin` and `t:escapeSeqDecode` ported from v3 | 4,978 |
 | Macros expand any variable (`%{ARGS._method}`, `%{REQUEST_METHOD}`) | 4,979 |
+| Bytes that are not UTF-8 kept for `@validateUtf8Encoding` | 4,983 |
 
 Two of those were bypasses: the `+` encoding and the missing `=` each let a
 payload reach the application while the engine inspected nothing.

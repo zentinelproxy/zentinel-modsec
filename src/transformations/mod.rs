@@ -116,7 +116,9 @@ pub struct Length;
 
 impl Transformation for Length {
     fn transform<'a>(&self, input: &'a str) -> Cow<'a, str> {
-        Cow::Owned(input.len().to_string())
+        // The length in the request's bytes: a byte that was not UTF-8 counts
+        // as one (crate::bytes)
+        Cow::Owned(crate::bytes::request_bytes(input).len().to_string())
     }
 
     fn name(&self) -> &'static str {

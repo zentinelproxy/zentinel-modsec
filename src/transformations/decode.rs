@@ -111,7 +111,7 @@ impl Transformation for Base64Decode {
     fn transform<'a>(&self, input: &'a str) -> Cow<'a, str> {
         use base64::Engine;
         match base64::engine::general_purpose::STANDARD.decode(input) {
-            Ok(bytes) => Cow::Owned(String::from_utf8_lossy(&bytes).into_owned()),
+            Ok(bytes) => Cow::Owned(crate::bytes::text_from_vec(bytes)),
             Err(_) => Cow::Borrowed(input),
         }
     }
@@ -133,7 +133,7 @@ impl Transformation for Base64DecodeExt {
             .or_else(|_| base64::engine::general_purpose::STANDARD.decode(input));
 
         match result {
-            Ok(bytes) => Cow::Owned(String::from_utf8_lossy(&bytes).into_owned()),
+            Ok(bytes) => Cow::Owned(crate::bytes::text_from_vec(bytes)),
             Err(_) => Cow::Borrowed(input),
         }
     }
@@ -166,7 +166,7 @@ impl Transformation for HexDecode {
             }
         }
 
-        Cow::Owned(String::from_utf8_lossy(&result).into_owned())
+        Cow::Owned(crate::bytes::text_from_vec(result))
     }
 
     fn name(&self) -> &'static str {

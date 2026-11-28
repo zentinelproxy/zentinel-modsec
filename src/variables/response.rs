@@ -50,7 +50,7 @@ impl ResponseData {
 
     /// Get body as string.
     pub fn body_str(&self) -> String {
-        String::from_utf8_lossy(&self.body).to_string()
+        crate::bytes::text(&self.body)
     }
 
     /// Get body length.

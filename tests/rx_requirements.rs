@@ -2,21 +2,53 @@
 //! says every match needs. That must never change a result: the operator has
 //! to agree with the plain regex on whether a value matches, on the matched
 //! text and on every capture group.
+//!
+//! The plain regex is compiled as `@rx` compiles it, as PCRE without UTF and
+//! with DOTALL: bytes, Unicode mode only for a pattern that needs it.
 
-use regex::Regex;
+use regex::bytes::{Regex, RegexBuilder};
 use zentinel_modsec::operators::{Operator, RxOperator};
 use zentinel_modsec::ModSecurity;
+
+/// The plain regex for `pattern`, compiled as `@rx` compiles it.
+fn compile(pattern: &str) -> Regex {
+    let build = |unicode: bool| {
+        RegexBuilder::new(pattern)
+            .unicode(unicode)
+            .dot_matches_new_line(true)
+            .build()
+    };
+    build(false)
+        .or_else(|_| build(true))
+        .expect("pattern compiles")
+}
+
+/// Matched bytes as `@rx` reports them: UTF-8 as it is, a byte of a partial
+/// or invalid sequence as its stand-in (U+F700 plus the byte).
+fn text(bytes: &[u8]) -> String {
+    let mut out = String::new();
+    for chunk in bytes.utf8_chunks() {
+        out.push_str(chunk.valid());
+        out.extend(
+            chunk
+                .invalid()
+                .iter()
+                .map(|&b| char::from_u32(0xF700 + u32::from(b)).unwrap()),
+        );
+    }
+    out
+}
 
 /// What the plain regex says: the matched text and the groups, a group that
 /// took no part being empty.
 fn plain(regex: &Regex, value: &str) -> Option<(String, Vec<String>)> {
-    regex.captures(value).map(|captures| {
+    regex.captures(value.as_bytes()).map(|captures| {
         let groups = captures
             .iter()
             .skip(1)
-            .map(|group| group.map(|m| m.as_str().to_string()).unwrap_or_default())
+            .map(|group| group.map(|m| text(m.as_bytes())).unwrap_or_default())
             .collect();
-        (captures[0].to_string(), groups)
+        (text(&captures[0]), groups)
     })
 }
 
@@ -58,7 +90,7 @@ impl Rng {
     }
 }
 
-fn text(rng: &mut Rng, alphabet: &[&str], length: usize) -> String {
+fn random_text(rng: &mut Rng, alphabet: &[&str], length: usize) -> String {
     (0..length).map(|_| rng.pick(alphabet)).collect()
 }
 
@@ -83,7 +115,7 @@ fn values(rng: &mut Rng) -> Vec<String> {
     let mut values = Vec::new();
     for &length in LENGTHS {
         for alphabet in [ALPHANUMERIC, TOKEN, MIXED] {
-            values.push(text(rng, alphabet, length));
+            values.push(random_text(rng, alphabet, length));
         }
     }
     values
@@ -164,9 +196,10 @@ const SHAPES: &[(&str, &[&str])] = &[
     ),
     (r"(\d+)-(\d+)", &["1-2", "bytes=10-200"]),
     (r"^(a)?(b)?c", &["c", "ac", "bc", "abc"]),
-    (r"(?i)é+ſ?", &["é", "ÉÉſ"]),
+    // Case folds ASCII only, as in PCRE without UTF
+    (r"(?i)é+ſ?", &["é", "ééſ"]),
     (r"\bk\b", &["k", "a k b"]),
-    (r"(?i)k", &["k", "K", "\u{212a}"]),
+    (r"(?i)k", &["k", "K"]),
     (r"(?s)a.b", &["a\nb", "a-b"]),
     (r"(?m)^end$", &["end", "a\nend\nb"]),
     (r"(?x) a b \s c", &["ab c"]),
@@ -198,7 +231,7 @@ fn shapes_agree_with_the_plain_regex() {
     let random = values(&mut rng);
     for (pattern, examples) in SHAPES {
         let rx = RxOperator::new(pattern).expect("pattern compiles");
-        let regex = Regex::new(pattern).expect("pattern compiles");
+        let regex = compile(pattern);
         for value in &random {
             assert_agrees(pattern, &rx, &regex, value);
         }
@@ -217,8 +250,8 @@ fn shapes_agree_with_the_plain_regex() {
             }
             // The example inside a value, and padded past the length bounds.
             for padding in [1, 7, 60, 64, 125, 128] {
-                let before = text(&mut rng, ALPHANUMERIC, padding);
-                let after = text(&mut rng, TOKEN, padding);
+                let before = random_text(&mut rng, ALPHANUMERIC, padding);
+                let after = random_text(&mut rng, TOKEN, padding);
                 assert_agrees(pattern, &rx, &regex, &format!("{before}{example}"));
                 assert_agrees(pattern, &rx, &regex, &format!("{example}{after}"));
                 assert_agrees(pattern, &rx, &regex, &format!("{before}{example}{after}"));
@@ -231,7 +264,7 @@ fn shapes_agree_with_the_plain_regex() {
 fn a_pattern_nested_deeper_than_the_analysis_follows_agrees() {
     let pattern = format!("{}deep<{}", "(?:".repeat(40), ")+".repeat(40));
     let rx = RxOperator::new(&pattern).expect("pattern compiles");
-    let regex = Regex::new(&pattern).expect("pattern compiles");
+    let regex = compile(&pattern);
     let mut rng = Rng(0xDEEB_DEEB_DEEB_DEEB);
     for value in ["deep<", "deep<deep<", "deep", "eep<", "<", "", "xdeep<x"] {
         assert_agrees(&pattern, &rx, &regex, value);
@@ -289,10 +322,10 @@ fn generated_patterns_agree_with_the_plain_regex() {
         let flags = rng.pick(&["", "", "", "(?i)", "(?s)", "(?m)", "(?i)(?s)"]);
         let pattern = format!("{flags}{}", sequence(&mut rng, 3));
         let rx = RxOperator::new(&pattern).expect("a generated pattern compiles");
-        let regex = Regex::new(&pattern).expect("a generated pattern compiles");
+        let regex = compile(&pattern);
         for value in values(&mut rng) {
             assert_agrees(&pattern, &rx, &regex, &value);
-            matches += usize::from(regex.is_match(&value));
+            matches += usize::from(regex.is_match(value.as_bytes()));
         }
     }
     // The comparison is only worth something if both outcomes occur often.

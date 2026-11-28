@@ -39,14 +39,52 @@ pub use variable::{Selection, TargetExclusion, VariableName, VariableSpec, XmlTa
 use crate::error::{Error, Result, SourceLocation};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 // How deeply Include directives may nest. ModSecurity v3 has no limit; the
 // number is the one Coraza uses, applied to nesting so that any number of
 // sibling includes stays loadable.
 const MAX_INCLUDE_DEPTH: usize = 100;
 
+/// What the application that loads a configuration decides about it: where
+/// the files it names are, and what a directive that is the application's
+/// own means. Called only while a configuration is parsed.
+///
+/// An application that keeps its rules somewhere other than under the
+/// paths they are written with, in an archive or a staging directory,
+/// resolves them here, and one with directives of its own takes them
+/// instead of having them skipped with a warning.
+pub trait ParserHost: Send + Sync {
+    /// A file is about to be parsed with these contents: one given to
+    /// [`Parser::parse_file`] or [`Parser::parse_glob`], or included. An
+    /// application can keep the source of its rules without reading the
+    /// files again.
+    fn parsed_file(&self, _path: &Path, _contents: &str) {}
+
+    /// The files an `Include` operand names, in the order to read them.
+    /// `declaring_file` is the file the directive is in, or `None` for one
+    /// in a string.
+    fn includes(&self, declaring_file: Option<&Path>, operand: &Path) -> Result<Vec<PathBuf>>;
+
+    /// The file a `@pmFromFile` or `@ipMatchFromFile` operand names.
+    /// `declaring_file` is the file the rule is in.
+    fn data_file(&self, declaring_file: Option<&Path>, operand: &Path) -> Result<PathBuf>;
+
+    /// A directive the parser does not know, with the rest of its line.
+    /// `Ok` accepts it as the application's own; an error fails the parse,
+    /// and should name `location`.
+    fn unknown_directive(
+        &self,
+        name: &str,
+        argument: &str,
+        location: &SourceLocation,
+    ) -> Result<()>;
+}
+
 /// Parser for ModSecurity configuration files.
 pub struct Parser {
+    /// Who resolves files and takes unknown directives, if not the parser.
+    host: Option<Arc<dyn ParserHost>>,
     /// Parsed directives.
     directives: Vec<Directive>,
     /// Canonical paths of the included files currently being read, outermost
@@ -66,11 +104,19 @@ impl Parser {
     /// Create a new parser.
     pub fn new() -> Self {
         Self {
+            host: None,
             directives: Vec::new(),
             include_stack: Vec::new(),
             location: SourceLocation::default(),
             default_actions: HashMap::new(),
         }
+    }
+
+    /// Leave the files a configuration names and the directives the parser
+    /// does not know to `host`.
+    pub fn with_host(mut self, host: Arc<dyn ParserHost>) -> Self {
+        self.host = Some(host);
+        self
     }
 
     /// Append one caller-supplied source atomically. Included files participate
@@ -142,6 +188,9 @@ impl Parser {
             path: path.to_path_buf(),
             source: e,
         })?;
+        if let Some(host) = &self.host {
+            host.parsed_file(path, &content);
+        }
         self.parse_input(&content, Some(path))
     }
 
@@ -200,6 +249,10 @@ impl Parser {
                 Ok(Directive::Unknown(name.to_string()))
             }
             _ => {
+                if let Some(host) = &self.host {
+                    host.unknown_directive(name, &lexer.remaining_argument(), &self.location)?;
+                    return Ok(Directive::Unknown(name.to_string()));
+                }
                 // Skip unknown directives with a warning
                 tracing::warn!(
                     directive = name,
@@ -221,7 +274,7 @@ impl Parser {
         // Parse operator
         let operator_str = self.expect_quoted_argument(lexer, "SecRule operator")?;
         let mut operator = operator::parse_operator(&operator_str)?;
-        self.resolve_operator_file_path(&mut operator);
+        self.resolve_operator_file_path(&mut operator)?;
 
         // Parse actions (optional)
         let actions = if self.peek_quoted(lexer) {
@@ -247,7 +300,7 @@ impl Parser {
     /// Resolve a relative data-file argument (`@pmFromFile`/`@ipMatchFromFile`)
     /// against the directory of the file currently being parsed, matching how
     /// ModSecurity/CRS reference their `.data` files.
-    fn resolve_operator_file_path(&self, operator: &mut OperatorSpec) {
+    fn resolve_operator_file_path(&self, operator: &mut OperatorSpec) -> Result<()> {
         if !matches!(
             operator.name,
             OperatorName::PmFromFile
@@ -255,10 +308,17 @@ impl Parser {
                 | OperatorName::IpMatchFromFile
                 | OperatorName::IpMatchF
         ) {
-            return;
+            return Ok(());
+        }
+        if let Some(host) = &self.host {
+            operator.argument = host
+                .data_file(self.location.file.as_deref(), Path::new(&operator.argument))?
+                .to_string_lossy()
+                .into_owned();
+            return Ok(());
         }
         if std::path::Path::new(&operator.argument).is_absolute() {
-            return;
+            return Ok(());
         }
         if let Some(parent) = self.location.file.as_ref().and_then(|f| f.parent()) {
             let joined = parent.join(&operator.argument);
@@ -266,6 +326,7 @@ impl Parser {
                 operator.argument = joined.to_string_lossy().into_owned();
             }
         }
+        Ok(())
     }
 
     /// Parse a SecAction directive.
@@ -457,6 +518,11 @@ impl Parser {
             .as_deref()
             .and_then(Path::parent)
             .filter(|parent| given.is_relative() && !parent.as_os_str().is_empty());
+
+        if let Some(host) = &self.host {
+            let files = host.includes(self.location.file.as_deref(), given)?;
+            return Ok((beside.unwrap_or(Path::new("")).join(given), files));
+        }
 
         if !operand.contains(['*', '?', '[']) {
             let resolved = match beside {

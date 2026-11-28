@@ -9,6 +9,20 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Bytes that are not UTF-8 are kept, so `@validateUtf8Encoding` sees
+  them.** Decoders (form arguments, `t:base64Decode`, `t:hexDecode`,
+  `t:escapeSeqDecode`, request and response bodies) replaced such bytes with
+  U+FFFD, so an overlong `%c0%af` or a truncated sequence reached
+  `@validateUtf8Encoding` as valid text and CRS 920250 never matched. Each
+  byte of an invalid sequence is now kept as one private-use stand-in
+  character (U+F780..U+F7FF, U+F700 plus the byte), and the operators that
+  judge bytes (`@validateUtf8Encoding`, `@validateByteRange`, `t:length`)
+  read it back as that byte. `@validateUtf8Encoding` applies libmodsecurity
+  v3's checks to those bytes, and no longer reports a NUL, which is valid
+  UTF-8.
+
 ## [0.13.3] - 2026-11-26
 
 CRS conformance: 4,979 of 5,184 runnable cases, unchanged. Performance only: matched rules and matched data are identical to 0.13.2 on the CRS regression corpus.

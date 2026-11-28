@@ -128,7 +128,8 @@ impl RequestData {
 
     /// Get body as string.
     pub fn body_str(&self) -> String {
-        String::from_utf8_lossy(&self.body).to_string()
+        // Bytes that are not UTF-8 kept as themselves (crate::bytes)
+        crate::bytes::text(&self.body)
     }
 
     /// Get body length.
@@ -200,7 +201,7 @@ impl RequestData {
                 .strip_suffix(b"\r\n")
                 .or_else(|| content.strip_suffix(b"\n"))
                 .unwrap_or(content);
-            let head = String::from_utf8_lossy(head);
+            let head = crate::bytes::text_cow(head);
 
             let mut part_name: Option<String> = None;
             let mut filename: Option<String> = None;
@@ -235,8 +236,7 @@ impl RequestData {
                 self.files_combined_size += size;
                 self.files.add(name, fname);
             } else {
-                self.args_post
-                    .add(name, String::from_utf8_lossy(content).into_owned());
+                self.args_post.add(name, crate::bytes::text(content));
             }
         }
 
@@ -430,7 +430,7 @@ impl RequestData {
                     // CDATA is text that is deliberately not markup, and a
                     // classic place to hide a payload.
                     if let Some(current) = text.last_mut() {
-                        current.push_str(&String::from_utf8_lossy(e.as_ref()));
+                        current.push_str(&crate::bytes::text_cow(e.as_ref()));
                     }
                 }
                 Ok(Event::GeneralRef(e)) => {
@@ -534,10 +534,11 @@ fn resolve_entity(name: &str) -> Option<String> {
     char::from_u32(code).map(|c| c.to_string())
 }
 
-/// Element and attribute names are ASCII in practice; lossy decoding avoids
-/// rejecting a document over a malformed name when the payload is elsewhere.
+/// Element and attribute names are ASCII in practice; a malformed name is kept
+/// (its bytes that are not UTF-8 as themselves, crate::bytes) rather than
+/// rejecting a document over it when the payload is elsewhere.
 fn decode_name(raw: &[u8]) -> String {
-    String::from_utf8_lossy(raw).to_string()
+    crate::bytes::text(raw)
 }
 
 /// Whether an attribute's qualified name declares a namespace: `xmlns` itself
@@ -563,9 +564,10 @@ fn form_decode(component: &str) -> String {
     } else {
         Cow::Borrowed(component)
     };
-    percent_encoding::percent_decode_str(&plus_decoded)
-        .decode_utf8_lossy()
-        .into_owned()
+    // Decoded on the request's bytes, and bytes that are not UTF-8 kept as
+    // themselves (crate::bytes)
+    let raw = crate::bytes::request_bytes(&plus_decoded);
+    crate::bytes::text_from_vec(percent_encoding::percent_decode(&raw).collect())
 }
 
 /// Record one extracted XML value. Returns `true` once the cap is hit.

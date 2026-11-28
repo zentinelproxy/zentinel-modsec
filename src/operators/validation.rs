@@ -24,8 +24,6 @@ pub struct ValidateUtf8EncodingOperator;
 
 impl Operator for ValidateUtf8EncodingOperator {
     fn execute(&self, value: &str) -> OperatorResult {
-        // In Rust, &str is always valid UTF-8, so we check for overlong encodings
-        // and other invalid sequences that might have been decoded
         if is_valid_utf8_sequence(value) {
             OperatorResult::no_match()
         } else {
@@ -62,31 +60,69 @@ fn is_valid_url_encoding(s: &str) -> bool {
     true
 }
 
-/// Check for valid UTF-8 sequences (no overlong encodings, etc.).
+/// Whether `s` holds valid UTF-8, judged on the request's bytes as
+/// libmodsecurity v3's `ValidateUtf8Encoding::detect_utf8_character` judges
+/// them: a truncated sequence, a byte that cannot start or continue one, an
+/// overlong form, a surrogate, or a lead byte from 0xF5 is invalid. A value is
+/// a `String`, so its invalid bytes are the stand-ins the decoders kept
+/// (`crate::bytes`); they are read back as those bytes here. A NUL is valid,
+/// as there.
 fn is_valid_utf8_sequence(s: &str) -> bool {
-    // Since Rust strings are always valid UTF-8, we mainly check for
-    // suspicious patterns that might indicate encoding attacks
-
-    // Check for null bytes
-    if s.contains('\0') {
-        return false;
-    }
-
-    // Check for overlong encoded sequences by looking for specific patterns
-    // that would have been decoded incorrectly
-    for &byte in s.as_bytes() {
-        // Check for sequences that look like they were overlong encoded
-        if byte == 0xC0 || byte == 0xC1 {
-            // These lead bytes are always overlong
-            return false;
-        }
-        if byte >= 0xF5 {
-            // Invalid lead bytes
-            return false;
+    let bytes = crate::bytes::request_bytes(s);
+    let b = &*bytes;
+    let mut i = 0;
+    while i < b.len() {
+        match utf8_character_len(&b[i..]) {
+            Some(n) => i += n,
+            None => return false,
         }
     }
-
     true
+}
+
+/// The length of the UTF-8 character starting `b`, or `None` if it is not a
+/// valid one (v3's `detect_utf8_character`).
+fn utf8_character_len(b: &[u8]) -> Option<usize> {
+    let c = b[0];
+    let continuation = |n: usize| b.len() >= n && b[1..n].iter().all(|&x| x & 0xC0 == 0x80);
+    let (len, d) = if c & 0x80 == 0 {
+        return Some(1);
+    } else if c & 0xE0 == 0xC0 {
+        if !continuation(2) {
+            return None;
+        }
+        (2, (u32::from(c & 0x1F) << 6) | u32::from(b[1] & 0x3F))
+    } else if c & 0xF0 == 0xE0 {
+        if !continuation(3) {
+            return None;
+        }
+        (
+            3,
+            (u32::from(c & 0x0F) << 12) | (u32::from(b[1] & 0x3F) << 6) | u32::from(b[2] & 0x3F),
+        )
+    } else if c & 0xF8 == 0xF0 {
+        if c >= 0xF5 || !continuation(4) {
+            return None;
+        }
+        (
+            4,
+            (u32::from(c & 0x07) << 18)
+                | (u32::from(b[1] & 0x3F) << 12)
+                | (u32::from(b[2] & 0x3F) << 6)
+                | u32::from(b[3] & 0x3F),
+        )
+    } else {
+        return None;
+    };
+    let overlong = match len {
+        2 => d < 0x80,
+        3 => d < 0x800,
+        _ => d < 0x10000,
+    };
+    if (0xD800..=0xDFFF).contains(&d) || overlong {
+        return None;
+    }
+    Some(len)
 }
 
 #[cfg(test)]
@@ -106,5 +142,25 @@ mod tests {
         let op = ValidateUrlEncodingOperator;
         assert!(!op.execute("hello%20world").matched); // Valid = no match
         assert!(op.execute("hello%2").matched); // Invalid = match
+    }
+
+    #[test]
+    fn utf8_validation_sees_the_bytes_decoders_kept() {
+        let op = ValidateUtf8EncodingOperator;
+        let invalid: [&[u8]; 6] = [
+            b"/\xc0\xaf",        // overlong '/'
+            b"\xe0\x80\xaf",     // overlong, three bytes
+            b"a\xc3",            // truncated
+            b"\x80",             // stray continuation byte
+            b"\xed\xa0\x80",     // surrogate
+            b"\xf5\x80\x80\x80", // lead byte past U+10FFFF
+        ];
+        for bytes in invalid {
+            let value = crate::bytes::text(bytes);
+            assert!(op.execute(&value).matched, "{bytes:?}");
+        }
+        for valid in ["plain", "caf\u{e9}", "\u{2019}\u{1f600}", "nul\0byte"] {
+            assert!(!op.execute(valid).matched, "{valid:?}");
+        }
     }
 }

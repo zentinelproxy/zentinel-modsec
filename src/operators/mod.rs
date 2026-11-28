@@ -138,8 +138,9 @@ impl ValidateByteRangeOperator {
 
 impl Operator for ValidateByteRangeOperator {
     fn execute(&self, value: &str) -> OperatorResult {
-        // Check if all bytes are within the allowed ranges
-        for byte in value.bytes() {
+        // Check if all bytes are within the allowed ranges. A byte that was
+        // not UTF-8 is judged as itself, not as its stand-in (crate::bytes).
+        for &byte in crate::bytes::request_bytes(value).iter() {
             let valid = self
                 .ranges
                 .iter()

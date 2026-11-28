@@ -9,6 +9,13 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-11-28
+
+CRS conformance: 5,060 of 5,184 runnable cases, up from 4,979. Request data
+is now handled as libmodsecurity v3 handles it in five places (#151), based
+on fixes by PQCrypta in their vendored copy. The API changes below make this
+a minor release.
+
 ### Fixed
 
 - **Bytes that are not UTF-8 are kept, so `@validateUtf8Encoding` sees
@@ -550,7 +557,8 @@ upgrading.
 0.1.2 through 0.6.0 are tagged in Git (`v0.1.2` ... `v0.6.0`); see the tags
 and the commit history for what each contains.
 
-[Unreleased]: https://github.com/zentinelproxy/zentinel-modsec/compare/v0.13.3...HEAD
+[Unreleased]: https://github.com/zentinelproxy/zentinel-modsec/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/zentinelproxy/zentinel-modsec/compare/v0.13.3...v0.14.0
 [0.13.3]: https://github.com/zentinelproxy/zentinel-modsec/compare/v0.13.2...v0.13.3
 [0.13.2]: https://github.com/zentinelproxy/zentinel-modsec/compare/v0.13.1...v0.13.2
 [0.13.1]: https://github.com/zentinelproxy/zentinel-modsec/compare/v0.13.0...v0.13.1

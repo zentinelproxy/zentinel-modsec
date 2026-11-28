@@ -287,6 +287,7 @@ substitutes for the other.
 | Bytes that are not UTF-8 kept for `@validateUtf8Encoding` | 4,983 |
 | `t:urlDecode` and `t:urlDecodeUni` decode `+` and bytes that are not UTF-8 as v3 | 5,001 |
 | `REQUEST_FILENAME`, `REQUEST_BASENAME`, `REQUEST_URI` URI-decoded, as v3 sets them | 5,029 |
+| `@rx` matches bytes with DOTALL, as PCRE without UTF | 5,043 |
 
 Two of those were bypasses: the `+` encoding and the missing `=` each let a
 payload reach the application while the engine inspected nothing.

@@ -39,6 +39,16 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
   dropped from all but `REQUEST_URI_RAW` and `REQUEST_LINE`, and the
   `REQUEST_URI` of an absolute-form URI starts at its path, as there.
   `REQUEST_URI_RAW` and `QUERY_STRING` stay raw.
+- **`@rx` matches bytes, with DOTALL, as ModSecurity compiles it** (PCRE
+  without UTF). Patterns ran in Unicode mode over text, so `\xe2\x80\x99`
+  and `\x{e2}\x80[\x98\x99]` in CRS patterns (942430 and its siblings)
+  meant U+00E2 and two control characters instead of the bytes of `’`, and
+  `.` did not match a newline. Patterns now run over the value's bytes (a
+  byte kept because it was not UTF-8 as itself); `\w`, `\d`, `\s`, `\b`
+  and `(?i)` are ASCII; `\x{HH}` is a byte; `.` matches any byte. A pattern
+  only Unicode mode can express (`\p{Greek}`, a class of non-ASCII
+  characters) is compiled in Unicode mode, still over bytes and with DOTALL.
+  Compiled programs are cached per rule as before.
 
 ## [0.13.3] - 2026-11-26
 

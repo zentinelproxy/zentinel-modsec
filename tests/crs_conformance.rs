@@ -80,7 +80,10 @@ use zentinel_modsec::ModSecurity;
 /// 5029: `REQUEST_FILENAME`, `REQUEST_BASENAME` and `REQUEST_URI` are
 /// URI-decoded as v3 sets them (one case each in 932125 to 932380, and in
 /// 933151 to 933153; three in 933160).
-const MIN_PASSING: u32 = 5029;
+/// 5043: `@rx` matches bytes with DOTALL, as PCRE without UTF does for v3
+/// (934120 five, 942420 two, 942421 one, 942430 three, 942431 one, 942432
+/// two).
+const MIN_PASSING: u32 = 5043;
 
 /// Corpus stages that cannot be driven from here: an `encoded_request` payload,
 /// or an expectation that is not about rule IDs (`status`, `match_regex`).

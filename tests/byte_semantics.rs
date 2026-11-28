@@ -182,3 +182,48 @@ fn request_uri_of_an_absolute_form_uri_starts_at_its_path() {
     let ids = get(rules, "http://example.com/p/%3cx%3e?a=1");
     assert_eq!(ids, ["1", "2"]);
 }
+
+// ---------------------------------------------------------------------------
+// @rx matches bytes, with DOTALL, as PCRE does for ModSecurity
+// ---------------------------------------------------------------------------
+
+#[test]
+fn rx_byte_escapes_match_the_utf8_of_a_character() {
+    // CRS 942432: its class names the UTF-8 bytes of ´ and ’
+    let rule = r#"SecRule ARGS "@rx ((?:(?:[!-\+\-:->@\[\]\^`\{-~]|\x{c2}\x{b4}|\x{e2}\x80[\x98\x99])[^!-\+\-:->@\[\]\^`\{-~]*?){2})" "id:942432,phase:2,pass,t:none""#;
+    assert!(matched(&get(rule, "/?a=x%e2%80%99y%e2%80%99z"), "942432"));
+    assert!(!matched(&get(rule, "/?a=plain"), "942432"));
+}
+
+#[test]
+fn rx_matches_bytes_that_are_not_utf8() {
+    // CRS 944100-shaped: Java serialization magic bytes in a raw body
+    let rule = r#"SecRule REQUEST_BODY "@rx \xac\xed\x00\x05" "id:944100,phase:2,pass,t:none""#;
+    let ids = post(
+        rule,
+        "application/octet-stream",
+        b"\xac\xed\x00\x05sr\x00\x0ejava.util.Map",
+    );
+    assert!(matched(&ids, "944100"));
+}
+
+#[test]
+fn rx_dot_matches_a_newline() {
+    let rule = r#"SecRule ARGS "@rx <script>.*</script>" "id:1,phase:2,pass,t:none""#;
+    assert!(matched(
+        &get(rule, "/?a=%3Cscript%3E%0Aalert(1)%3C/script%3E"),
+        "1"
+    ));
+}
+
+#[test]
+fn rx_classes_and_case_folding_are_ascii() {
+    let rule = r#"SecRule ARGS "@rx ^\w+$" "id:1,phase:2,pass,t:none""#;
+    assert!(!matched(&get(rule, "/?a=caf%c3%a9"), "1"));
+    let rule = r#"SecRule ARGS "@rx (?i)^k$" "id:2,phase:2,pass,t:none""#;
+    assert!(
+        !matched(&get(rule, "/?a=%e2%84%aa"), "2"),
+        "U+212A KELVIN SIGN"
+    );
+    assert!(matched(&get(rule, "/?a=K"), "2"));
+}

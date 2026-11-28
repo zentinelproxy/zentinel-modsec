@@ -7,9 +7,19 @@ use super::traits::{Operator, OperatorResult};
 use crate::error::{Error, Result};
 use aho_corasick::AhoCorasick;
 use once_cell::sync::OnceCell;
-use regex::Regex;
+use regex::bytes::{Regex, RegexBuilder};
 
 /// Regex operator (@rx) with lazy compilation.
+///
+/// Matched as ModSecurity matches: PCRE without its UTF flag and with DOTALL
+/// (`Regex::Regex` in libmodsecurity v3). The pattern runs over the value's
+/// bytes, so `\xe2\x80\x99` in a CRS pattern is the three bytes of `’`
+/// rather than U+00E2 and two control characters; `\w`, `\d`, `\s`, `\b` and
+/// `(?i)` are ASCII; and `.` is any byte, a newline included. A byte the
+/// decoders kept because it was not UTF-8 is matched as that byte
+/// (crate::bytes). A pattern that only Unicode mode can express (`\p{L}`, a
+/// class of non-ASCII characters) is compiled in Unicode mode, still over the
+/// value's bytes and with DOTALL.
 ///
 /// The pattern's *syntax* is validated when the rule is loaded, but the
 /// automaton is only built on first use — CRS defines hundreds of regex rules
@@ -24,6 +34,8 @@ pub struct RxOperator {
     /// that passes syntax validation but cannot be built (an oversized
     /// program, say) is reported once rather than retried per request.
     compiled: OnceCell<Option<Regex>>,
+    /// Whether the pattern needs Unicode mode (see [`parse`]).
+    unicode: bool,
     /// What the pattern says every match needs, checked before the regex
     /// runs. A value it rules out never reaches the regex, so a pattern that
     /// cannot be built is reported at the first value that does.
@@ -46,23 +58,22 @@ impl RxOperator {
             });
         }
 
-        let hir = regex_syntax::Parser::new()
-            .parse(pattern)
-            .map_err(|e| Error::RegexCompile {
-                pattern: pattern.to_string(),
-                source: regex::Error::Syntax(e.to_string()),
-            })?;
+        let (hir, unicode) = parse(pattern).map_err(|e| Error::RegexCompile {
+            pattern: pattern.to_string(),
+            source: regex::Error::Syntax(e),
+        })?;
 
         Ok(Self {
             pattern_str: pattern.to_string(),
             compiled: OnceCell::new(),
+            unicode,
             requirements: MatchRequirements::of(&hir),
         })
     }
 
     /// What every match of `pattern` needs, if it parses.
     pub(crate) fn requirements_of(pattern: &str) -> Option<MatchRequirements> {
-        let hir = regex_syntax::Parser::new().parse(pattern).ok()?;
+        let (hir, _) = parse(pattern).ok()?;
         Some(MatchRequirements::of(&hir))
     }
 
@@ -75,7 +86,7 @@ impl RxOperator {
     #[inline]
     fn get_regex(&self) -> Option<&Regex> {
         self.compiled
-            .get_or_init(|| match Regex::new(&self.pattern_str) {
+            .get_or_init(|| match compile(&self.pattern_str, self.unicode) {
                 Ok(regex) => Some(regex),
                 Err(e) => {
                     tracing::error!(
@@ -90,9 +101,88 @@ impl RxOperator {
     }
 }
 
+/// The pattern parsed as PCRE reads it for ModSecurity (bytes, DOTALL), and
+/// `false`; or, for a pattern only Unicode mode can express, parsed in that
+/// mode, and `true`. The error is Unicode mode's, as text, when neither
+/// parses.
+fn parse(pattern: &str) -> std::result::Result<(regex_syntax::hir::Hir, bool), String> {
+    let parser = |unicode: bool| {
+        regex_syntax::ParserBuilder::new()
+            .unicode(unicode)
+            .utf8(false)
+            .dot_matches_new_line(true)
+            .build()
+    };
+    match parser(false).parse(&byte_escapes(pattern)) {
+        Ok(hir) => Ok((hir, false)),
+        Err(_) => parser(true)
+            .parse(pattern)
+            .map(|hir| (hir, true))
+            .map_err(|e| e.to_string()),
+    }
+}
+
+/// The pattern compiled in the mode [`parse`] chose.
+fn compile(pattern: &str, unicode: bool) -> std::result::Result<Regex, regex::Error> {
+    let pattern = if unicode {
+        std::borrow::Cow::Borrowed(pattern)
+    } else {
+        byte_escapes(pattern)
+    };
+    RegexBuilder::new(&pattern)
+        .unicode(unicode)
+        .dot_matches_new_line(true)
+        .build()
+}
+
+/// The pattern with each `\x{HH}` of at most a byte's value written `\xHH`.
+///
+/// Without UTF, PCRE reads `\x{e2}` as the byte 0xE2, as it reads `\xe2`
+/// (CRS 942430 and its siblings spell the UTF-8 of `’` as
+/// `\x{e2}\x80[\x98\x99]`). The `regex` crate reads the braced form as the
+/// code point U+00E2 even with Unicode mode off, which is two bytes of UTF-8.
+fn byte_escapes(pattern: &str) -> std::borrow::Cow<'_, str> {
+    if !pattern.contains("\\x{") {
+        return std::borrow::Cow::Borrowed(pattern);
+    }
+    let b = pattern.as_bytes();
+    let mut out = String::with_capacity(pattern.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] != b'\\' || i + 1 >= b.len() {
+            let c = pattern[i..].chars().next().expect("on a char boundary");
+            out.push(c);
+            i += c.len_utf8();
+            continue;
+        }
+        if b[i + 1] == b'x' && b.get(i + 2) == Some(&b'{') {
+            if let Some(close) = b[i + 3..].iter().position(|&c| c == b'}') {
+                let digits = &pattern[i + 3..i + 3 + close];
+                if let Ok(byte) = u8::from_str_radix(digits, 16) {
+                    if !digits.is_empty() && digits.bytes().all(|c| c.is_ascii_hexdigit()) {
+                        out.push_str(&format!("\\x{byte:02x}"));
+                        i += 4 + close;
+                        continue;
+                    }
+                }
+            }
+        }
+        // Any other escape: both characters as they are, so an escaped
+        // backslash does not start one
+        out.push('\\');
+        let c = pattern[i + 1..].chars().next().expect("on a char boundary");
+        out.push(c);
+        i += 1 + c.len_utf8();
+    }
+    std::borrow::Cow::Owned(out)
+}
+
 impl Operator for RxOperator {
     fn execute(&self, value: &str) -> OperatorResult {
-        if self.requirements.rule_out(value.as_bytes()) {
+        // The request's bytes: a byte that was not UTF-8 as itself
+        let haystack = crate::bytes::request_bytes(value);
+        let haystack = &*haystack;
+        if self.requirements.rule_out(haystack) {
             return OperatorResult::no_match();
         }
 
@@ -102,18 +192,21 @@ impl Operator for RxOperator {
 
         // Most values do not match. `is_match` answers that without building
         // capture slots, which `captures` allocates before it searches.
-        if !regex.is_match(value) {
+        if !regex.is_match(haystack) {
             return OperatorResult::no_match();
         }
 
-        if let Some(captures) = regex.captures(value) {
-            let matched_value = captures.get(0).map(|m| m.as_str().to_string());
+        if let Some(captures) = regex.captures(haystack) {
+            // Matched bytes back as text: a part of a character, or a byte
+            // that is not UTF-8, as its stand-in (crate::bytes)
+            let text = |m: regex::bytes::Match<'_>| crate::bytes::text(m.as_bytes());
+            let matched_value = captures.get(0).map(text);
             let capture_groups: Vec<String> = captures
                 .iter()
                 .skip(1) // Skip the full match
                 // A group that did not take part stays in its slot (empty), so
                 // TX:2 is always the second group.
-                .map(|c| c.map(|m| m.as_str().to_string()).unwrap_or_default())
+                .map(|c| c.map(text).unwrap_or_default())
                 .collect();
 
             OperatorResult {
@@ -270,5 +363,50 @@ mod tests {
         let op = PmOperator::new("ADMIN").unwrap();
         assert!(op.execute("admin").matched);
         assert!(op.execute("Admin").matched);
+    }
+
+    fn rx(pattern: &str, value: &str) -> bool {
+        RxOperator::new(pattern).unwrap().execute(value).matched
+    }
+
+    /// PCRE without UTF and with DOTALL, as ModSecurity compiles `@rx`.
+    #[test]
+    fn patterns_match_bytes_as_pcre_does() {
+        // CRS 942430's alternatives spell the UTF-8 of ´ and ’
+        let p = r"(?:\x{c2}\x{b4}|\x{e2}\x80[\x98\x99])";
+        assert!(rx(p, "it\u{2019}s"));
+        assert!(rx(p, "\u{b4}"));
+        assert!(
+            !rx(p, "\u{e2}\u{80}\u{99}"),
+            "a braced escape is a byte, not U+00E2"
+        );
+        assert!(rx(r"^\xe2\x80\x99$", "\u{2019}"));
+        assert!(rx("a.b", "a\nb"), "DOTALL");
+        assert!(!rx(r"^\w+$", "caf\u{e9}"), "\\w is ASCII");
+        assert!(!rx("(?i)^k$", "\u{212a}"), "case folding is ASCII");
+        assert!(rx("(?i)^select$", "SeLeCt"));
+        assert!(rx("^.{3}$", "\u{2019}"), ". is one byte");
+        // A byte the decoders kept as a stand-in is matched as itself
+        assert!(rx(r"\xc0\xaf", &crate::bytes::text(b"..\xc0\xaf..")));
+        // Patterns only Unicode mode can write still work
+        assert!(rx(r"\p{Greek}", "\u{3b1}"));
+        assert!(rx("[\u{e9}]", "caf\u{e9}"));
+    }
+
+    #[test]
+    fn braced_byte_escapes_are_rewritten_outside_escaped_backslashes() {
+        assert_eq!(byte_escapes(r"\x{e2}\x{9}"), r"\xe2\x09");
+        assert_eq!(byte_escapes(r"\\x{e2}"), r"\\x{e2}");
+        assert_eq!(byte_escapes(r"\x{2019}"), r"\x{2019}");
+        assert_eq!(byte_escapes("caf\u{e9}\\x{41}"), "caf\u{e9}\\x41");
+    }
+
+    #[test]
+    fn captures_come_back_as_text() {
+        let r = RxOperator::new(r"(\xe2\x80\x99)(x)?")
+            .unwrap()
+            .execute("a\u{2019}");
+        assert_eq!(r.captures, ["\u{2019}", ""]);
+        assert_eq!(r.matched_value.as_deref(), Some("\u{2019}"));
     }
 }

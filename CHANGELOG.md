@@ -28,6 +28,7 @@ CRS conformance: 5,060 of 5,184 runnable cases, unchanged.
 ### Added
 
 - `Operator::minimum_match_widths`, with a default, so existing implementations compile unchanged.
+- Let embedding applications resolve included and operator-data files and handle or reject unknown directives through ParserHost.
 - An opt-in profile-guided release build trained with full CRS request workloads.
 
 ### Performance

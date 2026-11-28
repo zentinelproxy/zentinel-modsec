@@ -144,3 +144,41 @@ fn url_decoding_turns_plus_into_a_space() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// The path variables are URI-decoded, as processURI sets them
+// ---------------------------------------------------------------------------
+
+#[test]
+fn request_filename_is_uri_decoded() {
+    // CRS-shaped: 932130 reads REQUEST_FILENAME with no URL decoding of its own
+    let rule =
+        "SecRule REQUEST_FILENAME \"@rx \\$\\(\" \"id:932130,phase:2,pass,t:none,t:cmdLine\"";
+    assert!(matched(&get(rule, "/path/%24%28id%29"), "932130"));
+}
+
+#[test]
+fn path_variables_are_decoded_and_raw_ones_are_not() {
+    let rules = "SecRule REQUEST_FILENAME \"@streq /a b/$(id)+x\" \"id:1,phase:1,pass,t:none\"\n\
+         SecRule REQUEST_BASENAME \"@streq $(id)+x\" \"id:2,phase:1,pass,t:none\"\n\
+         SecRule REQUEST_URI \"@streq /a b/$(id)+x?q=%zz&r=?\" \"id:3,phase:1,pass,t:none\"\n\
+         SecRule REQUEST_URI_RAW \"@streq /a%20b/%24%28id%29+x?q=%zz&r=%3f#frag\" \"id:4,phase:1,pass,t:none\"\n\
+         SecRule QUERY_STRING \"@streq q=%zz&r=%3f\" \"id:5,phase:1,pass,t:none\"\n\
+         SecRule REQUEST_LINE \"@contains %24%28id%29\" \"id:6,phase:1,pass,t:none\"";
+    let ids = get(rules, "/a%20b/%24%28id%29+x?q=%zz&r=%3f#frag");
+    assert_eq!(ids, ["1", "2", "3", "4", "5", "6"]);
+}
+
+#[test]
+fn a_decoded_question_mark_does_not_end_the_path() {
+    let rule = "SecRule REQUEST_FILENAME \"@streq /a?b.php\" \"id:1,phase:1,pass,t:none\"";
+    assert!(matched(&get(rule, "/a%3fb.php?x=1"), "1"));
+}
+
+#[test]
+fn request_uri_of_an_absolute_form_uri_starts_at_its_path() {
+    let rules = "SecRule REQUEST_URI \"@streq /p/<x>?a=1\" \"id:1,phase:1,pass,t:none\"\n\
+         SecRule REQUEST_URI_RAW \"@beginsWith http://example.com/\" \"id:2,phase:1,pass,t:none\"";
+    let ids = get(rules, "http://example.com/p/%3cx%3e?a=1");
+    assert_eq!(ids, ["1", "2"]);
+}

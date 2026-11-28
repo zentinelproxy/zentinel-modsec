@@ -77,7 +77,10 @@ use zentinel_modsec::ModSecurity;
 /// 5001: `t:urlDecode` and `t:urlDecodeUni` decode `+` as a space and keep
 /// decoding past a byte that is not UTF-8, as v3 does (932200 seven, 932205
 /// three, 932206 one, 932207 two, 942101 two, 942210 two, 942240 one).
-const MIN_PASSING: u32 = 5001;
+/// 5029: `REQUEST_FILENAME`, `REQUEST_BASENAME` and `REQUEST_URI` are
+/// URI-decoded as v3 sets them (one case each in 932125 to 932380, and in
+/// 933151 to 933153; three in 933160).
+const MIN_PASSING: u32 = 5029;
 
 /// Corpus stages that cannot be driven from here: an `encoded_request` payload,
 /// or an expectation that is not about rule IDs (`status`, `match_regex`).

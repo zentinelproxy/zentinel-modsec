@@ -74,16 +74,25 @@ impl RequestData {
     }
 
     /// Set the URI and parse path/query string.
+    ///
+    /// As libmodsecurity v3's `Transaction::processURI`: `REQUEST_URI_RAW`
+    /// (and `REQUEST_LINE`) keep the URI as it arrived. A fragment is dropped
+    /// from everything else. `REQUEST_FILENAME` (and `REQUEST_BASENAME`) is
+    /// the path before the first `?`, and `REQUEST_URI` the whole URI, both
+    /// `%XX`-decoded by `uri_decode` (a `+` and an invalid escape kept);
+    /// `REQUEST_URI` of an absolute-form URI starts at its path.
+    /// `QUERY_STRING` stays raw; its arguments are form-decoded.
     pub fn set_uri(&mut self, uri: &str) {
-        self.uri = uri.to_string();
         self.uri_raw = uri.to_string();
+        let uri = uri.split_once('#').map_or(uri, |(before, _)| before);
+        self.uri = request_uri(&uri_decode(uri));
 
-        if let Some(pos) = uri.find('?') {
-            self.path = uri[..pos].to_string();
-            self.query_string = uri[pos + 1..].to_string();
+        if let Some((path, query)) = uri.split_once('?') {
+            self.path = uri_decode(path);
+            self.query_string = query.to_string();
             self.parse_query_string(&self.query_string.clone());
         } else {
-            self.path = uri.to_string();
+            self.path = uri_decode(uri);
             self.query_string.clear();
         }
     }
@@ -545,6 +554,50 @@ fn decode_name(raw: &[u8]) -> String {
 /// or an `xmlns:<prefix>`.
 fn is_namespace_declaration(name: &str) -> bool {
     name == "xmlns" || name.starts_with("xmlns:")
+}
+
+/// libmodsecurity v3's `utils::uri_decode`: each `%XX` decoded to its byte,
+/// anything else (a `+`, an invalid or truncated escape) kept. Decoded bytes
+/// that are not UTF-8 are kept as themselves (crate::bytes).
+fn uri_decode(s: &str) -> String {
+    if !s.contains('%') {
+        return s.to_string();
+    }
+    let hex = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2])) {
+                out.push(h * 16 + l);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    crate::bytes::text_from_vec(out)
+}
+
+/// `REQUEST_URI` from the decoded URI, as `processURI` derives it: an
+/// absolute-form URI (`scheme://host/path`) starts at its path.
+fn request_uri(decoded: &str) -> String {
+    if decoded.is_empty() || decoded.starts_with('/') {
+        return decoded.to_string();
+    }
+    let Some(colon) = decoded.find(':') else {
+        return decoded.to_string();
+    };
+    let netloc = colon + 1;
+    if !decoded[netloc..].starts_with("//") {
+        return decoded.to_string();
+    }
+    match decoded[netloc + 2..].find('/') {
+        Some(path) => decoded[netloc + 2 + path..].to_string(),
+        None => decoded.to_string(),
+    }
 }
 
 /// Decode one component of `application/x-www-form-urlencoded` input.

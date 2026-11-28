@@ -30,6 +30,15 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
   932200 reads a command's arguments after `t:urlDecodeUni`), and
   `t:urlDecodeUni` decodes `%XX` to a byte rather than to the Latin-1
   character of that number.
+- **`REQUEST_FILENAME`, `REQUEST_BASENAME` and `REQUEST_URI` are
+  URI-decoded**, as libmodsecurity v3's `Transaction::processURI` sets them
+  (`utils::uri_decode`: `%XX` decoded, `+` and invalid escapes kept). They
+  held the raw path, and CRS rules that read the path apply no URL decoding
+  of their own (932130: `t:cmdLine` alone), so `/%24%28id%29` was not seen
+  as `/$(id)`. The path ends at the first `?` of the raw URI, a fragment is
+  dropped from all but `REQUEST_URI_RAW` and `REQUEST_LINE`, and the
+  `REQUEST_URI` of an absolute-form URI starts at its path, as there.
+  `REQUEST_URI_RAW` and `QUERY_STRING` stay raw.
 
 ## [0.13.3] - 2026-11-26
 

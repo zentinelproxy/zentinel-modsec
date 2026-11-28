@@ -390,17 +390,7 @@ impl Transaction {
         // on this to force a processor when the header is absent or lying.
         if let Some(forced) = self.controls.request_body_processor() {
             match forced {
-                "MULTIPART" => {
-                    if !self
-                        .request
-                        .parse_multipart_body(content_type.as_deref().unwrap_or_default())
-                    {
-                        tracing::warn!(
-                            "ctl:requestBodyProcessor=MULTIPART, but the body has no parseable \
-                             boundary; body arguments were not extracted"
-                        );
-                    }
-                }
+                "MULTIPART" => self.process_multipart_body(content_type.as_deref()),
                 "URLENCODED" => {
                     self.request.parse_form_body();
                     self.request.body_processor = "URLENCODED".to_string();
@@ -415,18 +405,11 @@ impl Transaction {
         }
 
         if ct_lower.starts_with("multipart/form-data") {
-            // Multipart body processor: populates ARGS_POST, FILES and
-            // MULTIPART_PART_HEADERS. Never fall back to the urlencoded
-            // parser for multipart payloads — that would produce bogus ARGS.
-            if !self
-                .request
-                .parse_multipart_body(content_type.as_deref().unwrap_or_default())
-            {
-                tracing::warn!(
-                    "multipart/form-data request without a parseable boundary; \
-                     body arguments were not extracted"
-                );
-            }
+            // Multipart body processor: populates ARGS_POST, FILES,
+            // MULTIPART_PART_HEADERS and the MULTIPART_* flags. Never fall
+            // back to the urlencoded parser for multipart payloads — that
+            // would produce bogus ARGS.
+            self.process_multipart_body(content_type.as_deref());
         } else if is_xml_content_type(&ct_lower) {
             self.process_xml_body();
         } else if is_json_content_type(&ct_lower) {
@@ -445,6 +428,23 @@ impl Transaction {
 
         self.run_phase(Phase::RequestBody)?;
         Ok(())
+    }
+
+    /// Run the multipart body processor, recording any failure.
+    ///
+    /// As with JSON and XML, a failure is not fatal: phase 2 still runs so
+    /// rules testing `REQBODY_ERROR` or `MULTIPART_STRICT_ERROR` can act on
+    /// it. Not a warning: the client chooses the body, per request.
+    fn process_multipart_body(&mut self, content_type: Option<&str>) {
+        if !self
+            .request
+            .parse_multipart_body(content_type.unwrap_or_default())
+        {
+            tracing::debug!(
+                error = ?self.request.body_error,
+                "multipart body could not be processed; REQBODY_ERROR is set"
+            );
+        }
     }
 
     /// Run the XML body processor, recording any failure.

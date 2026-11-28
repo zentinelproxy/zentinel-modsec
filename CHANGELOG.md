@@ -49,6 +49,35 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
   only Unicode mode can express (`\p{Greek}`, a class of non-ASCII
   characters) is compiled in Unicode mode, still over bytes and with DOTALL.
   Compiled programs are cached per rule as before.
+- **`MULTIPART_STRICT_ERROR` and the `MULTIPART_*` flags are set.** They
+  were classified as unimplemented, so the recommended rule 200003
+  (`MULTIPART_STRICT_ERROR "!@eq 0"`) could never fire. The multipart
+  processor now follows libmodsecurity v3's
+  (`request_body_processor/multipart.cc`): the boundary is checked in the
+  Content-Type, the body is read line by line as bytes, and part headers
+  and `Content-Disposition` are parsed as strictly. It sets
+  `MULTIPART_BOUNDARY_QUOTED`, `MULTIPART_BOUNDARY_WHITESPACE`,
+  `MULTIPART_MISSING_SEMICOLON`, `MULTIPART_DATA_BEFORE`,
+  `MULTIPART_DATA_AFTER`, `MULTIPART_HEADER_FOLDING`,
+  `MULTIPART_INVALID_HEADER_FOLDING`, `MULTIPART_LF_LINE`,
+  `MULTIPART_CRLF_LF_LINES`, `MULTIPART_INVALID_QUOTING`,
+  `MULTIPART_INVALID_PART` and `MULTIPART_UNMATCHED_BOUNDARY`, and
+  `MULTIPART_STRICT_ERROR` as v3's OR of them (with a duplicate part header
+  and a parse error). `MULTIPART_FILE_LIMIT_EXCEEDED` is always 0: v3 sets
+  it only while writing uploads to disk, which this engine does not do. A
+  malformed body now sets `REQBODY_ERROR` and `REQBODY_ERROR_MSG`
+  (`Multipart parsing error: ...`, as v3 words it) instead of being parsed
+  leniently, so CRS 200002 sees it; the arguments read before the error are
+  kept. A body processor failure is logged at debug level, not as a warning.
+
+### API changes
+
+- `VariableName::MultipartCrlfLfLines` is new (`MULTIPART_CRLF_LF_LINES`),
+  and `MULTIPART_STRICT_ERROR` now parses as
+  `VariableName::MultipartStrictError`; `MultipartStrictCheck` is kept and
+  resolves the same way.
+- `RequestData` gains `multipart: Option<MultipartFlags>`, and
+  `variables::MultipartFlags` is exported.
 
 ## [0.13.3] - 2026-11-26
 

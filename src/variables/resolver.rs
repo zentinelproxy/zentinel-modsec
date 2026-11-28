@@ -57,6 +57,18 @@ fn scalar<'s>(
     visit(ResolvedName::scalar(name), value.into());
 }
 
+/// One `MULTIPART_*` flag: absent when the multipart processor did not run.
+fn multipart_flag<'s>(
+    visit: &mut impl FnMut(ResolvedName<'s>, Cow<'s, str>),
+    request: &RequestData,
+    name: &'static str,
+    get: impl Fn(&super::MultipartFlags) -> u8,
+) {
+    if let Some(flags) = &request.multipart {
+        scalar(visit, name, get(flags).to_string());
+    }
+}
+
 /// Variable resolver for transaction context.
 pub struct VariableResolver<'a> {
     request: &'a RequestData,
@@ -301,6 +313,77 @@ impl<'a> VariableResolver<'a> {
                 "FILES_COMBINED_SIZE",
                 request.files_combined_size.to_string(),
             ),
+            // The multipart processor's findings (variables::multipart): 0 or
+            // 1 once it ran (MULTIPART_UNMATCHED_BOUNDARY can be 2), absent
+            // when it did not.
+            VariableName::MultipartStrictError | VariableName::MultipartStrictCheck => {
+                multipart_flag(visit, request, "MULTIPART_STRICT_ERROR", |f| {
+                    f.strict_error().into()
+                })
+            }
+            VariableName::MultipartBoundaryQuoted => {
+                multipart_flag(visit, request, "MULTIPART_BOUNDARY_QUOTED", |f| {
+                    f.boundary_quoted.into()
+                })
+            }
+            VariableName::MultipartBoundaryWhitespace => {
+                multipart_flag(visit, request, "MULTIPART_BOUNDARY_WHITESPACE", |f| {
+                    f.boundary_whitespace.into()
+                })
+            }
+            VariableName::MultipartDataBefore => {
+                multipart_flag(visit, request, "MULTIPART_DATA_BEFORE", |f| {
+                    f.data_before.into()
+                })
+            }
+            VariableName::MultipartDataAfter => {
+                multipart_flag(visit, request, "MULTIPART_DATA_AFTER", |f| {
+                    f.data_after.into()
+                })
+            }
+            VariableName::MultipartHeaderFolding => {
+                multipart_flag(visit, request, "MULTIPART_HEADER_FOLDING", |f| {
+                    f.header_folding.into()
+                })
+            }
+            VariableName::MultipartInvalidHeaderFolding => {
+                multipart_flag(visit, request, "MULTIPART_INVALID_HEADER_FOLDING", |f| {
+                    f.invalid_header_folding.into()
+                })
+            }
+            VariableName::MultipartLfLine => {
+                multipart_flag(visit, request, "MULTIPART_LF_LINE", |f| f.lf_line.into())
+            }
+            VariableName::MultipartCrlfLfLines => {
+                multipart_flag(visit, request, "MULTIPART_CRLF_LF_LINES", |f| {
+                    (f.crlf_line && f.lf_line).into()
+                })
+            }
+            VariableName::MultipartMissingSemicolon => {
+                multipart_flag(visit, request, "MULTIPART_MISSING_SEMICOLON", |f| {
+                    f.missing_semicolon.into()
+                })
+            }
+            VariableName::MultipartInvalidQuoting => {
+                multipart_flag(visit, request, "MULTIPART_INVALID_QUOTING", |f| {
+                    f.invalid_quoting.into()
+                })
+            }
+            VariableName::MultipartInvalidPart => {
+                multipart_flag(visit, request, "MULTIPART_INVALID_PART", |f| {
+                    f.invalid_part.into()
+                })
+            }
+            VariableName::MultipartFileLimitExceeded => {
+                multipart_flag(visit, request, "MULTIPART_FILE_LIMIT_EXCEEDED", |f| {
+                    f.file_limit_exceeded.into()
+                })
+            }
+            VariableName::MultipartUnmatchedBoundary => {
+                multipart_flag(visit, request, "MULTIPART_UNMATCHED_BOUNDARY", |f| {
+                    f.unmatched_boundary
+                })
+            }
             // Absent while empty, like the default arm.
             VariableName::UniqueId if !request.unique_id.is_empty() => {
                 scalar(visit, "UNIQUE_ID", &request.unique_id)

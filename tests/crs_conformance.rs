@@ -74,7 +74,10 @@ use zentinel_modsec::ModSecurity;
 /// 4979: a macro expands any variable (920650's `%{ARGS._method}`, 1 case).
 /// 4983: decoders keep bytes that are not UTF-8, so `@validateUtf8Encoding`
 /// sees them (920250, 4 cases).
-const MIN_PASSING: u32 = 4983;
+/// 5001: `t:urlDecode` and `t:urlDecodeUni` decode `+` as a space and keep
+/// decoding past a byte that is not UTF-8, as v3 does (932200 seven, 932205
+/// three, 932206 one, 932207 two, 942101 two, 942210 two, 942240 one).
+const MIN_PASSING: u32 = 5001;
 
 /// Corpus stages that cannot be driven from here: an `encoded_request` payload,
 /// or an expectation that is not about rule IDs (`status`, `match_regex`).

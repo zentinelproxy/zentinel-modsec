@@ -22,6 +22,14 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
   read it back as that byte. `@validateUtf8Encoding` applies libmodsecurity
   v3's checks to those bytes, and no longer reports a NUL, which is valid
   UTF-8.
+- **`t:urlDecode` and `t:urlDecodeUni` decode as ModSecurity does.** When
+  the decoded bytes were not UTF-8, `t:urlDecode` returned its input
+  unchanged, so one `%ff` left the whole value encoded for every rule that
+  decodes it; it now decodes, keeping such bytes as above. Both turn `+` into
+  a space, as v3's `urldecode_nonstrict_inplace` and `UrlDecodeUni` do (CRS
+  932200 reads a command's arguments after `t:urlDecodeUni`), and
+  `t:urlDecodeUni` decodes `%XX` to a byte rather than to the Latin-1
+  character of that number.
 
 ## [0.13.3] - 2026-11-26
 

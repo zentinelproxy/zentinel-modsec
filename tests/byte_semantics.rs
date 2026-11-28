@@ -89,3 +89,58 @@ fn byte_range_judges_the_byte_itself() {
     let rule = "SecRule ARGS \"@validateByteRange 1-254\" \"id:2,phase:2,pass,t:none\"";
     assert!(matched(&get(rule, "/?a=%ff"), "2"));
 }
+
+// ---------------------------------------------------------------------------
+// t:urlDecode decodes a value whose result is not UTF-8
+// ---------------------------------------------------------------------------
+
+/// Run a GET with one extra request header; the IDs of the rules that matched.
+fn get_with_header(rules: &str, name: &str, value: &str) -> Vec<String> {
+    let m = ModSecurity::from_string(&format!("SecRuleEngine DetectionOnly\n{rules}"))
+        .expect("rules load");
+    let mut tx = m.new_transaction();
+    tx.process_uri("/", "GET", "HTTP/1.1").unwrap();
+    tx.add_request_header("Host", "example.com").unwrap();
+    tx.add_request_header(name, value).unwrap();
+    tx.process_request_headers().unwrap();
+    tx.process_request_body().unwrap();
+    tx.matched_rules().to_vec()
+}
+
+#[test]
+fn url_decoding_does_not_stop_at_a_byte_that_is_not_utf8() {
+    // CRS-shaped: a header URL-decoded before an XSS pattern
+    let rule = "SecRule REQUEST_HEADERS:Referer \"@rx (?i)<script[^>]*>\" \
+         \"id:941100,phase:1,pass,t:none,t:urlDecode\"";
+    let ids = get_with_header(rule, "Referer", "%3Cscript%3Ealert(1)%3C/script%3E%ff");
+    assert!(matched(&ids, "941100"));
+    let rule = rule.replace("t:urlDecode", "t:urlDecodeUni");
+    let ids = get_with_header(&rule, "Referer", "%ff%3Cscript%3E");
+    assert!(matched(&ids, "941100"));
+}
+
+#[test]
+fn url_decoded_invalid_utf8_is_seen_by_validate_utf8_encoding() {
+    let rule = "SecRule REQUEST_HEADERS:X-Path \"@validateUtf8Encoding\" \
+         \"id:1,phase:1,pass,t:none,t:urlDecode\"";
+    assert!(matched(
+        &get_with_header(rule, "X-Path", "..%c0%af..%c0%af"),
+        "1"
+    ));
+    assert!(!matched(&get_with_header(rule, "X-Path", "caf%c3%a9"), "1"));
+}
+
+#[test]
+fn url_decoding_turns_plus_into_a_space() {
+    // As v3's t:urlDecode and t:urlDecodeUni do; CRS 932200 reads a command's
+    // arguments after t:urlDecodeUni
+    for t in ["t:urlDecode", "t:urlDecodeUni"] {
+        let rule = format!(
+            "SecRule REQUEST_HEADERS:X-Cmd \"@rx cat /etc/passwd\" \"id:1,phase:1,pass,t:none,{t}\""
+        );
+        assert!(
+            matched(&get_with_header(&rule, "X-Cmd", "cat+/etc/passwd"), "1"),
+            "{t}"
+        );
+    }
+}

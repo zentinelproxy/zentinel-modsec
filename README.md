@@ -215,7 +215,8 @@ of them is inert.
 `none`.
 
 **Body processors:** URL-encoded forms, multipart (including
-`MULTIPART_PART_HEADERS`), JSON and XML. XML is read with `quick-xml`, which
+`MULTIPART_PART_HEADERS`, `MULTIPART_STRICT_ERROR` and the other
+`MULTIPART_*` flags), JSON and XML. XML is read with `quick-xml`, which
 does not expand entities. XPath is not supported: `XML:/*` and `XML://@*`
 (every `XML:` target in stock CRS) resolve against the flattened body, and
 richer XPath expressions are reported when the rules load.
@@ -238,7 +239,7 @@ naming the rule IDs that must, or must not, appear in the log for a request.
 | | |
 |---|---|
 | Corpus | CRS `main` (4.31.0-dev), pinned commit in `.github/workflows/ci.yml` |
-| Passing | **4,979 of 5,184 runnable cases (96.0%)** (`MIN_PASSING`) |
+| Passing | **5,060 of 5,184 runnable cases (97.6%)** (`MIN_PASSING`) |
 
 ```bash
 mkdir -p test-rules
@@ -288,6 +289,7 @@ substitutes for the other.
 | `t:urlDecode` and `t:urlDecodeUni` decode `+` and bytes that are not UTF-8 as v3 | 5,001 |
 | `REQUEST_FILENAME`, `REQUEST_BASENAME`, `REQUEST_URI` URI-decoded, as v3 sets them | 5,029 |
 | `@rx` matches bytes with DOTALL, as PCRE without UTF | 5,043 |
+| Multipart processor follows v3, with `MULTIPART_STRICT_ERROR` and the `MULTIPART_*` flags | 5,060 |
 
 Two of those were bypasses: the `+` encoding and the missing `=` each let a
 payload reach the application while the engine inspected nothing.

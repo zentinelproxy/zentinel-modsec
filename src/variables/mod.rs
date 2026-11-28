@@ -5,6 +5,7 @@
 mod collection;
 mod json;
 mod key_regex;
+mod multipart;
 mod request;
 mod resolver;
 mod response;
@@ -12,6 +13,7 @@ mod tx;
 
 pub use collection::{Collection, HashMapCollection, MutableCollection};
 pub use key_regex::KeyRegex;
+pub use multipart::MultipartFlags;
 pub use request::RequestData;
 pub use resolver::{ResolvedName, ResolvedValue, VariableResolver};
 pub use response::ResponseData;

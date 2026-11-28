@@ -227,3 +227,114 @@ fn rx_classes_and_case_folding_are_ascii() {
     );
     assert!(matched(&get(rule, "/?a=K"), "2"));
 }
+
+// ---------------------------------------------------------------------------
+// MULTIPART_STRICT_ERROR and the MULTIPART_* flags
+// ---------------------------------------------------------------------------
+
+/// The rules modsecurity.conf-recommended ships for multipart bodies.
+const RULES_200003: &str = "SecRule MULTIPART_STRICT_ERROR \"!@eq 0\" \
+     \"id:200003,phase:2,t:none,log,pass\"\n\
+     SecRule MULTIPART_UNMATCHED_BOUNDARY \"@eq 1\" \"id:200004,phase:2,t:none,log,pass\"";
+
+const CRLF_BODY: &[u8] = b"--XyZ\r\n\
+    Content-Disposition: form-data; name=\"field\"\r\n\
+    \r\n\
+    value\r\n\
+    --XyZ--\r\n";
+
+#[test]
+fn a_well_formed_multipart_body_passes_strict_validation() {
+    let ids = post(RULES_200003, "multipart/form-data; boundary=XyZ", CRLF_BODY);
+    assert!(
+        !matched(&ids, "200003") && !matched(&ids, "200004"),
+        "{ids:?}"
+    );
+}
+
+#[test]
+fn strict_validation_fails_for_each_irregularity() {
+    let lf: Vec<u8> = CRLF_BODY
+        .split(|&b| b == b'\r')
+        .flatten()
+        .copied()
+        .collect();
+    let folded =
+        b"--XyZ\r\nContent-Disposition: form-data;\r\n name=\"field\"\r\n\r\nv\r\n--XyZ--\r\n";
+    let cases: [(&str, &str, Vec<u8>); 6] = [
+        ("LF line endings", "multipart/form-data; boundary=XyZ", lf),
+        (
+            "data before the first boundary",
+            "multipart/form-data; boundary=XyZ",
+            [b"preamble\r\n".as_slice(), CRLF_BODY].concat(),
+        ),
+        (
+            "data after the last boundary",
+            "multipart/form-data; boundary=XyZ",
+            [CRLF_BODY, b"trailer".as_slice()].concat(),
+        ),
+        (
+            "a quoted boundary",
+            "multipart/form-data; boundary=\"XyZ\"",
+            CRLF_BODY.to_vec(),
+        ),
+        (
+            "a missing semicolon",
+            "multipart/form-data boundary=XyZ",
+            CRLF_BODY.to_vec(),
+        ),
+        (
+            "header folding",
+            "multipart/form-data; boundary=XyZ",
+            folded.to_vec(),
+        ),
+    ];
+    for (what, content_type, body) in cases {
+        let ids = post(RULES_200003, content_type, &body);
+        assert!(matched(&ids, "200003"), "{what}: {ids:?}");
+    }
+}
+
+#[test]
+fn each_multipart_flag_is_its_own_variable() {
+    let rules = "SecRule MULTIPART_LF_LINE \"@eq 1\" \"id:1,phase:2,pass,t:none\"\n\
+         SecRule MULTIPART_CRLF_LF_LINES \"@eq 0\" \"id:2,phase:2,pass,t:none\"\n\
+         SecRule MULTIPART_BOUNDARY_QUOTED \"@eq 0\" \"id:3,phase:2,pass,t:none\"\n\
+         SecRule MULTIPART_DATA_BEFORE \"@eq 0\" \"id:4,phase:2,pass,t:none\"\n\
+         SecRule MULTIPART_STRICT_ERROR \"@eq 1\" \"id:5,phase:2,pass,t:none\"\n\
+         SecRule REQBODY_ERROR \"@eq 0\" \"id:6,phase:2,pass,t:none\"";
+    let body = b"--XyZ\nContent-Disposition: form-data; name=\"a\"\n\nb\n--XyZ--\n";
+    let ids = post(rules, "multipart/form-data; boundary=XyZ", body);
+    assert_eq!(ids, ["1", "2", "3", "4", "5", "6"]);
+}
+
+#[test]
+fn a_line_resembling_another_boundary_is_unmatched() {
+    let body = b"--XyZ\r\n\
+        Content-Disposition: form-data; name=\"a\"\r\n\
+        \r\n\
+        --Other\r\n\
+        --XyZ--\r\n";
+    let rules = format!(
+        "{RULES_200003}\nSecRule MULTIPART_UNMATCHED_BOUNDARY \"!@eq 0\" \"id:1,phase:2,pass,t:none\""
+    );
+    let ids = post(&rules, "multipart/form-data; boundary=XyZ", body);
+    // Not a strict error. v3 reports 2 once a later delimiter closes the
+    // part, so 200004 (`@eq 1`) does not fire either.
+    assert_eq!(ids, ["1"]);
+}
+
+#[test]
+fn a_multipart_parse_error_is_a_body_error() {
+    let rules = "SecRule REQBODY_ERROR \"!@eq 0\" \"id:200002,phase:2,pass,t:none\"\n\
+         SecRule MULTIPART_STRICT_ERROR \"!@eq 0\" \"id:200003,phase:2,pass,t:none\"";
+    let body = b"--XyZ\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nb\r\n--XyZ junk\r\n";
+    let ids = post(rules, "multipart/form-data; boundary=XyZ", body);
+    assert_eq!(ids, ["200002", "200003"]);
+}
+
+#[test]
+fn the_multipart_flags_are_absent_without_a_multipart_body() {
+    let ids = get(RULES_200003, "/?a=1");
+    assert!(ids.is_empty(), "{ids:?}");
+}

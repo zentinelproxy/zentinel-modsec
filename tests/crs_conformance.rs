@@ -83,7 +83,9 @@ use zentinel_modsec::ModSecurity;
 /// 5043: `@rx` matches bytes with DOTALL, as PCRE without UTF does for v3
 /// (934120 five, 942420 two, 942421 one, 942430 three, 942431 one, 942432
 /// two).
-const MIN_PASSING: u32 = 5043;
+/// 5060: the multipart processor is v3's, with its strict checks and
+/// `MULTIPART_*` flags (920120 sixteen, 920121 one).
+const MIN_PASSING: u32 = 5060;
 
 /// Corpus stages that cannot be driven from here: an `encoded_request` payload,
 /// or an expectation that is not about rule IDs (`status`, `match_regex`).

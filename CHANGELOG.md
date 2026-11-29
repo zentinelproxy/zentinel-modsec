@@ -13,6 +13,7 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 - Match reporting allocates the complete collection member name once,
   including its collection prefix.
+- Scan literal runs of URL-encoded text directly in `@validateUrlEncoding` and validate adjacent percent escapes together.
 
 ## [0.14.0] - 2026-11-28
 

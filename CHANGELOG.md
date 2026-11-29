@@ -15,6 +15,8 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 ### Performance
 
+- Use the request path length and alphabet to skip regex checks that cannot match `REQUEST_FILENAME`.
+
 - Rules in the same phase reuse the buffer holding their matching values
   while preserving the order of match actions.
 - When only some targets of a rule can be present, rule evaluation also

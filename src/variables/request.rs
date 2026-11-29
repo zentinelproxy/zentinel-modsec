@@ -317,6 +317,9 @@ impl RequestData {
 
         let mut reader = quick_xml::Reader::from_reader(self.body.as_slice());
         reader.config_mut().check_end_names = true;
+        // `<item/>` arrives as an opening and a closing tag, so that it is
+        // closed like any other element.
+        reader.config_mut().expand_empty_elements = true;
 
         let mut path: Vec<String> = Vec::new();
         // Text arrives in fragments, split around entity references. Buffering
@@ -340,7 +343,7 @@ impl RequestData {
 
         loop {
             match reader.read_event_into(&mut buf) {
-                Ok(Event::Start(e)) | Ok(Event::Empty(e)) => {
+                Ok(Event::Start(e)) => {
                     if path.len() >= MAX_XML_DEPTH {
                         let msg = format!(
                             "XML body exceeded {MAX_XML_DEPTH} levels of nesting; \

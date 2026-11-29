@@ -17,6 +17,12 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 - Borrow a single TX, header or matched-variable macro until its consumer needs owned text.
 - Keep the first value of each collection key in the map entry and allocate a list only when a duplicate arrives.
 - Prepare sparse TX regex selections over shared defaults when the ruleset loads. Each request checks transaction-local keys and reads current values in insertion order.
+- **A self-closing XML element is closed.** `<item/>` was read as an opening
+  tag alone, so it stayed open: every element after it was named as its
+  child (`xml.order.item.note` for a sibling `note`), and the document ended
+  with an element open, which set `REQBODY_ERROR` as for a truncated body.
+  A rule on `REQBODY_ERROR`, as CRS 200002 is, therefore denied any XML
+  request with a self-closing element.
 
 ## [0.14.0] - 2026-11-28
 

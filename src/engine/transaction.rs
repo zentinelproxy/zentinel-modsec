@@ -1203,6 +1203,13 @@ impl Transaction {
                     lowered,
                     position,
                 }) => resolver.visit_tx_key(key, lowered, *position, &mut each),
+                Some(TargetPlan::TxRegex { pattern, positions }) => resolver.visit_tx_regex(
+                    spec,
+                    pattern,
+                    positions,
+                    self.ruleset.initial_state().map(|state| state.tx()),
+                    &mut each,
+                ),
                 Some(TargetPlan::HeaderKey { key, lowered }) => {
                     resolver.visit_header_key(key, lowered, &mut each)
                 }

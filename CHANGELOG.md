@@ -23,6 +23,7 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
   with an element open, which set `REQBODY_ERROR` as for a truncated body.
   A rule on `REQBODY_ERROR`, as CRS 200002 is, therefore denied any XML
   request with a self-closing element.
+- Avoid collecting capture groups for a regex match discarded by a negated rule, and find the matched span directly for patterns without groups.
 
 ## [0.14.0] - 2026-11-28
 

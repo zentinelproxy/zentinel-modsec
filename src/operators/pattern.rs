@@ -190,6 +190,15 @@ impl Operator for RxOperator {
             return OperatorResult::no_match();
         };
 
+        if regex.captures_len() == 1 {
+            // The matched bytes back as text, as below
+            return regex
+                .find(haystack)
+                .map_or_else(OperatorResult::no_match, |hit| {
+                    OperatorResult::matched(crate::bytes::text(hit.as_bytes()))
+                });
+        }
+
         // Most values do not match. `is_match` answers that without building
         // capture slots, which `captures` allocates before it searches.
         if !regex.is_match(haystack) {
@@ -216,6 +225,21 @@ impl Operator for RxOperator {
             }
         } else {
             OperatorResult::no_match()
+        }
+    }
+
+    fn execute_for_rule(&self, value: &str, negated: bool) -> OperatorResult {
+        if !negated {
+            return self.execute(value);
+        }
+        let haystack = crate::bytes::request_bytes(value);
+        let haystack = &*haystack;
+        OperatorResult {
+            matched: !self.requirements.rule_out(haystack)
+                && self
+                    .get_regex()
+                    .is_some_and(|regex| regex.is_match(haystack)),
+            ..OperatorResult::default()
         }
     }
 
@@ -408,5 +432,19 @@ mod tests {
             .execute("a\u{2019}");
         assert_eq!(r.captures, ["\u{2019}", ""]);
         assert_eq!(r.matched_value.as_deref(), Some("\u{2019}"));
+    }
+
+    #[test]
+    fn a_pattern_without_groups_and_a_negated_rule_match_the_same_bytes() {
+        let value = crate::bytes::text(b"a\xff\nb");
+        let matched = Some(crate::bytes::text(b"\xff\n"));
+        let op = RxOperator::new(r"\xff.").unwrap();
+        let r = op.execute(&value);
+        assert!(r.captures.is_empty());
+        assert_eq!(r.matched_value, matched);
+        assert_eq!(op.execute_for_rule(&value, false).matched_value, matched);
+        let r = op.execute_for_rule(&value, true);
+        assert!(r.matched && r.matched_value.is_none() && r.captures.is_empty());
+        assert!(!op.execute_for_rule("a\u{ff}b", true).matched);
     }
 }

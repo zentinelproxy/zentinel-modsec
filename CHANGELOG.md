@@ -9,6 +9,11 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 ## [Unreleased]
 
+### Performance
+
+- Match reporting allocates the complete collection member name once,
+  including its collection prefix.
+
 ## [0.14.0] - 2026-11-28
 
 CRS conformance: 5,060 of 5,184 runnable cases, up from 4,979. Request data

@@ -260,6 +260,39 @@ fn ordinary_xml_does_not_set_reqbody_error() {
 // Malformed input and limits
 // ---------------------------------------------------------------------------
 
+/// `<item/>` is a complete element. Read as an opening tag alone it stayed
+/// open to the end of the document, which then looked truncated.
+#[test]
+fn a_self_closing_element_does_not_set_reqbody_error() {
+    for body in [
+        &br#"<order><item sku="a"/></order>"#[..],
+        br#"<order q="1"/>"#,
+        b"<a><b/><c/></a>",
+    ] {
+        assert!(
+            !run(BODY_ERROR_RULE, "application/xml", body),
+            "{}",
+            String::from_utf8_lossy(body)
+        );
+    }
+}
+
+/// What follows a self-closing element is its sibling, not its child.
+#[test]
+fn an_element_after_a_self_closing_one_is_named_by_its_own_path() {
+    let named = |name: &str| {
+        let rules =
+            format!("SecRuleEngine On\nSecRule ARGS:{name} \"@streq tea\" \"id:1,phase:2,deny\"");
+        run(
+            &rules,
+            "application/xml",
+            br#"<order><item sku="a"/><note>tea</note></order>"#,
+        )
+    };
+    assert!(named("xml.order.note"));
+    assert!(!named("xml.order.item.note"));
+}
+
 #[test]
 fn mismatched_tags_set_reqbody_error() {
     assert!(run(BODY_ERROR_RULE, "application/xml", b"<a><b></a>"));

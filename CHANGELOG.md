@@ -15,6 +15,7 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
   including its collection prefix.
 - Scan literal runs of URL-encoded text directly in `@validateUrlEncoding` and validate adjacent percent escapes together.
 - Borrow a single TX, header or matched-variable macro until its consumer needs owned text.
+- Keep the first value of each collection key in the map entry and allocate a list only when a duplicate arrives.
 
 ## [0.14.0] - 2026-11-28
 

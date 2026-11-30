@@ -359,6 +359,9 @@ fn a_long_member_name_is_reported_in_full() {
         &format!("/?{member}=tea"),
     );
     assert_eq!(tx.matched_data()[0].variable, format!("ARGS:{member}"));
+}
+
+#[test]
 fn negated_regex_matches_only_misses_at_each_transformation_stage() {
     let tx = run(
         r#"

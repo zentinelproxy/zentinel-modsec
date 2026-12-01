@@ -250,7 +250,10 @@ impl Parser {
     fn resolve_operator_file_path(&self, operator: &mut OperatorSpec) {
         if !matches!(
             operator.name,
-            OperatorName::PmFromFile | OperatorName::IpMatchFromFile
+            OperatorName::PmFromFile
+                | OperatorName::Pmf
+                | OperatorName::IpMatchFromFile
+                | OperatorName::IpMatchF
         ) {
             return;
         }

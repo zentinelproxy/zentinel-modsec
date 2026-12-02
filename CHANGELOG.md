@@ -9,6 +9,10 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 ## [Unreleased]
 
+### Added
+
+- An opt-in profile-guided release build trained with full CRS request workloads.
+
 ## [0.14.1] - 2026-12-01
 
 ### Fixed

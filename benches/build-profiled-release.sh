@@ -19,7 +19,7 @@ mkdir "$raw"
 trap 'rm -rf -- "$raw"' EXIT
 
 # Cargo accepts unit-separated flags so a profile path can contain spaces.
-if [[ -v CARGO_ENCODED_RUSTFLAGS ]]; then
+if [[ -n ${CARGO_ENCODED_RUSTFLAGS+x} ]]; then
     inherited=$CARGO_ENCODED_RUSTFLAGS
 else
     read -r -a flags <<< "${RUSTFLAGS:-}"

@@ -13,6 +13,11 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 - An opt-in profile-guided release build trained with full CRS request workloads.
 
+### Performance
+
+- Rules in the same phase reuse the buffer holding their matching values
+  while preserving the order of match actions.
+
 ## [0.14.1] - 2026-12-01
 
 ### Fixed
@@ -37,8 +42,6 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 - Keep the first value of each collection key in the map entry and allocate a list only when a duplicate arrives.
 - Prepare sparse TX regex selections over shared defaults when the ruleset loads. Each request checks transaction-local keys and reads current values in insertion order.
 - Avoid collecting capture groups for a regex match discarded by a negated rule, and find the matched span directly for patterns without groups.
-- Rules in the same phase reuse the buffer holding their matching values
-  while preserving the order of match actions.
 
 ## [0.14.0] - 2026-11-28
 
@@ -116,9 +119,6 @@ a minor release.
   resolves the same way.
 - `RequestData` gains `multipart: Option<MultipartFlags>`, and
   `variables::MultipartFlags` is exported.
-### Added
-
-- An opt-in profile-guided release build trained with full CRS request workloads.
 
 ## [0.13.3] - 2026-11-26
 

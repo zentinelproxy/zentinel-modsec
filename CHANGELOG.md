@@ -17,6 +17,9 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 - Rules in the same phase reuse the buffer holding their matching values
   while preserving the order of match actions.
+- When only some targets of a rule can be present, rule evaluation also
+  skips the individual targets whose request collection or named header is
+  absent.
 
 ## [0.14.1] - 2026-12-01
 
@@ -119,7 +122,6 @@ a minor release.
   resolves the same way.
 - `RequestData` gains `multipart: Option<MultipartFlags>`, and
   `variables::MultipartFlags` is exported.
-
 ## [0.13.3] - 2026-11-26
 
 CRS conformance: 4,979 of 5,184 runnable cases, unchanged. Performance only: matched rules and matched data are identical to 0.13.2 on the CRS regression corpus.

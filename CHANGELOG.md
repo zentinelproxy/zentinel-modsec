@@ -16,6 +16,7 @@ CRS conformance: 5,060 of 5,184 runnable cases, unchanged.
 ### Added
 
 - `Operator::minimum_match_widths`, with a default, so existing implementations compile unchanged.
+- Expose transaction-local audit mode and audit-part changes to embedding applications that write audit logs.
 - An opt-in profile-guided release build trained with full CRS request workloads.
 
 ### Performance

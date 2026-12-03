@@ -21,6 +21,7 @@ CRS conformance: 5,060 of 5,184 runnable cases, unchanged.
 ### Added
 
 - `Operator::minimum_match_widths`, with a default, so existing implementations compile unchanged.
+- Enforce configured request and response body limits, limit actions, body access and response MIME types; expose INBOUND_DATA_ERROR and OUTBOUND_DATA_ERROR.
 - An opt-in profile-guided release build trained with full CRS request workloads.
 
 ### Performance

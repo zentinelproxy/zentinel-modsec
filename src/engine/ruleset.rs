@@ -173,6 +173,7 @@ pub struct CompiledRuleset {
     rules: Rules,
     /// Rule engine mode.
     engine_mode: RuleEngineMode,
+    body_config: super::body::BodyConfig,
     /// What the leading rules of phase 1 leave behind in every transaction,
     /// when they read nothing of the request.
     initial_state: Option<InitialState>,
@@ -193,11 +194,17 @@ pub enum RuleEngineMode {
 }
 
 impl CompiledRuleset {
+    /// The configured body inspection policy.
+    pub fn body_config(&self) -> &super::body::BodyConfig {
+        &self.body_config
+    }
+
     /// Create an empty ruleset.
     pub fn new() -> Self {
         Self {
             rules: Rules::new(),
             engine_mode: RuleEngineMode::default(),
+            body_config: super::body::BodyConfig::default(),
             initial_state: None,
             plans: HashMap::new(),
         }
@@ -255,6 +262,28 @@ impl CompiledRuleset {
                         ParserRuleEngineMode::Off => RuleEngineMode::Off,
                         ParserRuleEngineMode::DetectionOnly => RuleEngineMode::DetectionOnly,
                     };
+                }
+                Directive::SecRequestBodyAccess(value) => {
+                    ruleset.body_config.request_access = value
+                }
+                Directive::SecResponseBodyAccess(value) => {
+                    ruleset.body_config.response_access = value
+                }
+                Directive::SecRequestBodyLimit(value) => ruleset.body_config.request_limit = value,
+                Directive::SecResponseBodyLimit(value) => {
+                    ruleset.body_config.response_limit = value
+                }
+                Directive::SecRequestBodyLimitAction(value) => {
+                    ruleset.body_config.request_limit_action = Some(value)
+                }
+                Directive::SecResponseBodyLimitAction(value) => {
+                    ruleset.body_config.response_limit_action = Some(value)
+                }
+                Directive::SecResponseBodyMimeType(values) => {
+                    ruleset.body_config.response_mime_types.extend(values)
+                }
+                Directive::SecResponseBodyMimeTypesClear => {
+                    ruleset.body_config.response_mime_types.clear()
                 }
                 Directive::SecRule(rule) => {
                     // A chained rule inherits the phase of its chain starter.

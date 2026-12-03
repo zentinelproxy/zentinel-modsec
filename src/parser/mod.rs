@@ -29,7 +29,8 @@ pub use action::{
     MetadataAction, SetVarSpec, SetVarValue,
 };
 pub use directive::{
-    Directive, RuleEngineMode, RuleIdSelector, SecAction, SecMarker, SecRule, UpdateTargetById,
+    BodyLimitAction, Directive, RuleEngineMode, RuleIdSelector, SecAction, SecMarker, SecRule,
+    UpdateTargetById,
 };
 pub use lexer::{Lexer, Token, TokenKind};
 pub use operator::{OperatorName, OperatorSpec};
@@ -192,6 +193,40 @@ impl Parser {
             "secruleupdatetargetbyid" => self.parse_secruleupdatetargetbyid(lexer),
             "secrequestbodyaccess" => self.parse_boolean_directive(lexer, "SecRequestBodyAccess"),
             "secresponsebodyaccess" => self.parse_boolean_directive(lexer, "SecResponseBodyAccess"),
+            "secrequestbodylimit" => self.parse_body_limit(lexer, Directive::SecRequestBodyLimit),
+            "secresponsebodylimit" => self.parse_body_limit(lexer, Directive::SecResponseBodyLimit),
+            "secrequestbodylimitaction" => {
+                self.parse_limit_action(lexer, Directive::SecRequestBodyLimitAction)
+            }
+            "secresponsebodylimitaction" => {
+                self.parse_limit_action(lexer, Directive::SecResponseBodyLimitAction)
+            }
+            "secresponsebodymimetype" => {
+                let mut types = Vec::new();
+                while self.peek_more_arguments(lexer) {
+                    types.extend(
+                        self.expect_argument(lexer, "SecResponseBodyMimeType")?
+                            .split_whitespace()
+                            .map(str::to_owned),
+                    );
+                }
+                if types.is_empty() {
+                    return Err(Error::parse(
+                        "expected a response MIME type",
+                        self.location.to_string(),
+                    ));
+                }
+                Ok(Directive::SecResponseBodyMimeType(types))
+            }
+            "secresponsebodymimetypesclear" => {
+                if self.peek_more_arguments(lexer) {
+                    return Err(Error::parse(
+                        "SecResponseBodyMimeTypesClear takes no arguments",
+                        self.location.to_string(),
+                    ));
+                }
+                Ok(Directive::SecResponseBodyMimeTypesClear)
+            }
             "include" => self.parse_include(lexer),
             // Recognized engine-config/metadata directives that have no effect on
             // rule evaluation — skip quietly rather than warning.
@@ -412,6 +447,52 @@ impl Parser {
         lexer
             .peek()
             .is_some_and(|c| c != '\r' && c != '#' && !lexer::is_line_terminator(c))
+    }
+
+    fn parse_body_limit(
+        &mut self,
+        lexer: &mut Lexer,
+        directive: fn(usize) -> Directive,
+    ) -> Result<Directive> {
+        let text = self.expect_argument(lexer, "body limit")?;
+        let limit = text.parse::<usize>().map_err(|_| {
+            Error::parse(
+                "body limit requires a nonnegative byte count",
+                self.location.to_string(),
+            )
+        })?;
+        if self.peek_more_arguments(lexer) {
+            return Err(Error::parse(
+                "body limit takes one argument",
+                self.location.to_string(),
+            ));
+        }
+        Ok(directive(limit))
+    }
+
+    fn parse_limit_action(
+        &mut self,
+        lexer: &mut Lexer,
+        directive: fn(BodyLimitAction) -> Directive,
+    ) -> Result<Directive> {
+        let text = self.expect_argument(lexer, "body limit action")?;
+        let action = match text.to_ascii_lowercase().as_str() {
+            "reject" => BodyLimitAction::Reject,
+            "processpartial" => BodyLimitAction::ProcessPartial,
+            _ => {
+                return Err(Error::parse(
+                    "body limit action requires Reject or ProcessPartial",
+                    self.location.to_string(),
+                ))
+            }
+        };
+        if self.peek_more_arguments(lexer) {
+            return Err(Error::parse(
+                "body limit action takes one argument",
+                self.location.to_string(),
+            ));
+        }
+        Ok(directive(action))
     }
 
     /// Parse a boolean directive (On/Off).

@@ -561,7 +561,11 @@ impl TransactionControls {
 
     /// Whether the request body should be parsed at all.
     pub fn request_body_access(&self) -> bool {
-        self.request_body_access.unwrap_or(true)
+        self.request_body_access_with_default(true)
+    }
+
+    pub(crate) fn request_body_access_with_default(&self, default: bool) -> bool {
+        self.request_body_access.unwrap_or(default)
     }
 
     /// Body processor forced by `ctl:requestBodyProcessor`, if any.

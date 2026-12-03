@@ -354,7 +354,7 @@ impl Transaction {
 
     /// Append data to request body.
     pub fn append_request_body(&mut self, data: &[u8]) -> Result<()> {
-        self.request.append_body(data);
+        self.append_limited_body(data, true);
         Ok(())
     }
 
@@ -375,7 +375,10 @@ impl Transaction {
         // ctl:requestBodyAccess=Off, typically set in phase 1, suppresses body
         // parsing entirely. Phase 2 rules still run; they just find no ARGS_POST
         // or FILES, which is what disabling body access means.
-        if !self.controls.request_body_access() {
+        if !self
+            .controls
+            .request_body_access_with_default(self.ruleset.body_config().request_access)
+        {
             self.run_phase(Phase::RequestBody)?;
             return Ok(());
         }
@@ -504,8 +507,79 @@ impl Transaction {
 
     /// Append data to response body.
     pub fn append_response_body(&mut self, data: &[u8]) -> Result<()> {
-        self.response.append_body(data);
+        self.append_limited_body(data, false);
         Ok(())
+    }
+
+    fn append_limited_body(&mut self, data: &[u8], request: bool) {
+        use super::body::BodyLimitAction;
+        let config = self.ruleset.body_config();
+        let (body, flag, limit, action, phase) = if request {
+            if !self
+                .controls
+                .request_body_access_with_default(config.request_access)
+            {
+                return;
+            }
+            (
+                &mut self.request.body,
+                &mut self.request.inbound_data_error,
+                config.request_limit,
+                config.request_limit_action,
+                Phase::RequestBody,
+            )
+        } else {
+            let media = self
+                .response
+                .content_type
+                .split(';')
+                .next()
+                .unwrap_or("")
+                .trim();
+            if !config.response_access
+                || (!config.response_mime_types.is_empty()
+                    && !config
+                        .response_mime_types
+                        .iter()
+                        .any(|t| t.eq_ignore_ascii_case(media)))
+            {
+                return;
+            }
+            (
+                &mut self.response.body,
+                &mut self.response.outbound_data_error,
+                config.response_limit,
+                config.response_limit_action,
+                Phase::ResponseBody,
+            )
+        };
+        let remaining = if limit == 0 {
+            usize::MAX
+        } else {
+            limit.saturating_sub(body.len())
+        };
+        if data.len() > remaining {
+            *flag = true;
+            if action == Some(BodyLimitAction::ProcessPartial) {
+                body.extend_from_slice(&data[..remaining]);
+            } else if action == Some(BodyLimitAction::Reject)
+                && self.controls.engine_mode(self.ruleset.engine_mode()) == RuleEngineMode::On
+                && self.intervention.is_none()
+            {
+                let mut intervention = Intervention::new(403, phase);
+                intervention.log = Some(
+                    if request {
+                        "Request body limit exceeded"
+                    } else {
+                        "Response body limit exceeded"
+                    }
+                    .into(),
+                );
+                self.intervention = Some(intervention);
+            }
+        } else {
+            body.extend_from_slice(data);
+        }
     }
 
     /// Process response body (Phase 4).

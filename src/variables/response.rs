@@ -13,6 +13,8 @@ pub struct ResponseData {
     pub headers: HashMapCollection,
     /// Response body.
     pub body: Vec<u8>,
+    /// Whether acquisition exceeded the configured body limit.
+    pub outbound_data_error: bool,
     /// Content type.
     pub content_type: String,
 }

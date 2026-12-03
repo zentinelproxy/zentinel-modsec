@@ -40,6 +40,14 @@ pub enum Directive {
     SecRequestBodyLimit(usize),
     /// SecResponseBodyLimit directive.
     SecResponseBodyLimit(usize),
+    /// Action when the request body exceeds its limit.
+    SecRequestBodyLimitAction(BodyLimitAction),
+    /// Action when the response body exceeds its limit.
+    SecResponseBodyLimitAction(BodyLimitAction),
+    /// Response media types eligible for inspection.
+    SecResponseBodyMimeType(Vec<String>),
+    /// Clear the configured response media types.
+    SecResponseBodyMimeTypesClear,
     /// Include directive - include another file.
     Include(PathBuf),
     /// Unknown directive (logged and skipped).
@@ -157,4 +165,13 @@ impl SecRule {
         }
         2 // Default phase is 2 (request body)
     }
+}
+
+/// What to do with a body exceeding its configured size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BodyLimitAction {
+    /// Raise an intervention when the rule engine is enabled.
+    Reject,
+    /// Inspect only the prefix fitting within the limit.
+    ProcessPartial,
 }

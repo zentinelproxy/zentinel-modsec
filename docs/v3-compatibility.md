@@ -30,7 +30,7 @@ closed). A new divergence gets a row in the change that introduces it.
 | `multiMatch` | The operator runs on the value before any transformation and after each transformation that changed it; the first stage that matches is the match. `setvar` and logging run once, and `MATCHED_VAR`/`TX:0` come from that stage (`run_phase` in `src/engine/transaction.rs`). | Every matching stage runs `updateMatchedVars`, the rule's `setvar`s and `performLogging` (`RuleWithOperator::evaluate`, `src/rule_with_operator.cc`), so `t:lowercase,multiMatch,setvar:tx.c=+1` on `../ETC` adds 2 and `MATCHED_VAR` is the last matching stage. CRS anomaly scores can differ; block decisions at default thresholds do not. | Deliberate |
 | `Include` nesting | Limited to 100 levels; a file that includes itself is an error. | No depth limit. | Deliberate |
 | `Include` resolution | A relative path is tried as given, then beside the declaring file (v3's `find_resource` order). A missing literal path is a load error (since #76). A glob with no matches is allowed; a glob match that cannot be inspected (dangling symlink) is skipped with a warning; one that exists but cannot be read fails the load. | Same search order. Error handling for unreadable glob matches not compared in detail. | Matches for the search order |
-| Unknown directives | Logged and skipped. This includes `SecRequestBodyLimit`, `SecResponseBodyLimit` and `SecRuleUpdateActionById`, which v3 implements. | Implemented or rejected. | Gap |
+| Unknown directives | Logged and skipped. This includes `SecRuleUpdateActionById`, which v3 implements. | Implemented or rejected. | Gap |
 | `SecRuleRemoveByTag` / `SecRuleRemoveByMsg` | Compared exactly against the tag or message as written in the rule, once at load. | Compared per transaction against the macro-expanded tag or message (`RuleWithActions::containsTag`, `containsMsg`, used in `src/rules_set.cc`). A rule with `tag:'%{tx.foo}'` differs. | Deliberate |
 
 ### Variables and collections
@@ -85,3 +85,22 @@ closed). A new divergence gets a row in the change that introduces it.
 
 Closing a gap is a normal change: cite the v3 file, add a test, record the CRS
 count (`conformance.md`), add a `CHANGELOG.md` entry, and delete the row here.
+
+### Body limits
+
+`SecRequestBodyLimit` and `SecResponseBodyLimit` and their limit actions follow
+`Transaction::appendRequestBody` and `appendResponseBody` in v3's
+`src/transaction.cc` (reference revision `475aece84b0823a4318cf31c558a9584d660dc47`).
+A limit of zero is unbounded, and a body exactly at its limit is accepted.
+On overflow, ProcessPartial retains only the prefix that fits. Reject discards
+the overflowing chunk and records a 403 intervention only in enabled mode.
+Without an explicit limit action the overflowing chunk is discarded without a
+limit-generated intervention. The corresponding data-error variable becomes 1.
+Callers must check `intervention()` after appending a body, before forwarding it.
+
+Request access can be overridden by `ctl:requestBodyAccess`. Response MIME
+lists accumulate; `SecResponseBodyMimeTypesClear` clears them. An empty list
+imposes no filter, as in v3. Limits do not retroactively shrink an acquired body.
+`SecRequestBodyNoFilesLimit` is not implemented by this change.
+`SecRequestBodyInMemoryLimit` remains unsupported: v3 rejects it and delegates
+buffering to the connector (`src/parser/seclang-parser.yy`).

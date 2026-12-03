@@ -9,8 +9,13 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 ## [Unreleased]
 
+## [0.14.2] - 2026-12-03
+
+CRS conformance: 5,060 of 5,184 runnable cases, unchanged.
+
 ### Added
 
+- `Operator::minimum_match_widths`, with a default, so existing implementations compile unchanged.
 - An opt-in profile-guided release build trained with full CRS request workloads.
 
 ### Performance

@@ -51,6 +51,14 @@ pub trait Operator: Send + Sync {
         self.execute(value)
     }
 
+    /// Lower bounds on match length for three ASCII alphabets. The first allows
+    /// letters, digits and `-./:_`, the second adds only dots to letters and digits,
+    /// and the third allows only letters and digits.
+    /// `usize::MAX` denotes an impossible match within that alphabet.
+    fn minimum_match_widths(&self) -> Option<(usize, usize, usize)> {
+        None
+    }
+
     /// Get the operator name.
     fn name(&self) -> &'static str;
 

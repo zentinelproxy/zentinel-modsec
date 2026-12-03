@@ -15,6 +15,9 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 ### Performance
 
+- A rule with a single TX macro as its `@within` operand can borrow the list
+  entries from the transaction while evaluating its targets.
+
 - Rules in the same phase reuse the buffer holding their matching values
   while preserving the order of match actions.
 - When only some targets of a rule can be present, rule evaluation also

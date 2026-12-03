@@ -18,12 +18,14 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 - A rule with a single TX macro as its `@within` operand can borrow the list
   entries from the transaction while evaluating its targets.
 - Use the request path length and alphabet to skip regex checks that cannot match `REQUEST_FILENAME`.
-
 - Rules in the same phase reuse the buffer holding their matching values
   while preserving the order of match actions.
 - When only some targets of a rule can be present, rule evaluation also
   skips the individual targets whose request collection or named header is
   absent.
+- Skip evaluating a rule when the request width bounds exclude every target.
+- Reuse numeric comparison results for unchanged shared TX defaults and materialize their audit records on first read.
+- Skip impossible phrase searches on short ASCII targets and recognize dotted argument names when ruling out phrase and regex matches.
 
 ## [0.14.1] - 2026-12-01
 

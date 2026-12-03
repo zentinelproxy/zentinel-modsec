@@ -192,6 +192,18 @@ pub struct SetVarEffect {
 }
 
 impl Transaction {
+    /// The audit mode selected by the last `ctl:auditEngine` action, if any.
+    /// The embedding application is responsible for writing the audit log.
+    pub fn audit_engine_override(&self) -> Option<super::control::AuditEngineMode> {
+        self.controls.audit_engine()
+    }
+
+    /// Apply this transaction's `ctl:auditLogParts` actions to the writer's
+    /// configured parts. No files are opened and no log is emitted by the engine.
+    pub fn audit_log_parts(&self, base: &str) -> String {
+        self.controls.audit_log_parts(base)
+    }
+
     /// Create a new transaction.
     pub fn new(ruleset: Arc<CompiledRuleset>, default_status: u16) -> Self {
         let mut request = RequestData::new();

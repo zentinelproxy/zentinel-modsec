@@ -16,8 +16,7 @@
 //! the subset that is not implemented would defeat the point.
 //!
 //! Reporting is a warning rather than a hard error because CRS ships
-//! directives this engine does not implement, `ctl:auditLogParts` among
-//! them: rejecting those would make CRS unloadable, which is a worse
+//! directives this engine does not implement: rejecting those would make CRS unloadable, which is a worse
 //! outcome than running it with a known and stated gap.
 
 use std::collections::HashSet;
@@ -47,9 +46,29 @@ impl RuleIdRange {
     }
 }
 
+/// Transaction-local audit mode for the embedding application's log writer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuditEngineMode {
+    /// Record the transaction.
+    On,
+    /// Do not record the transaction.
+    Off,
+    /// Let the writer apply its relevance policy.
+    RelevantOnly,
+}
+
 /// A parsed `ctl:` directive.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CtlDirective {
+    /// `ctl:auditEngine=On|Off|RelevantOnly`, exposed to the log writer.
+    AuditEngine(AuditEngineMode),
+    /// Add or remove audit parts in order; no audit output is written here.
+    AuditLogParts {
+        /// True adds parts, false removes them.
+        add: bool,
+        /// The selected audit part letters.
+        parts: String,
+    },
     /// `ctl:ruleEngine=On|Off|DetectionOnly`
     RuleEngine(RuleEngineMode),
     /// `ctl:ruleRemoveById=ID` or `=START-END`, or several separated by commas.
@@ -202,11 +221,28 @@ impl CtlDirective {
                 ),
             },
 
-            "auditengine" | "auditlogparts" => CtlDirective::unsupported(
-                directive,
-                value,
-                "this engine has no audit log subsystem, so there is nothing to control",
-            ),
+            "auditengine" => match value.to_ascii_lowercase().as_str() {
+                "on" => Self::AuditEngine(AuditEngineMode::On),
+                "off" => Self::AuditEngine(AuditEngineMode::Off),
+                "relevantonly" => Self::AuditEngine(AuditEngineMode::RelevantOnly),
+                _ => Self::unsupported(
+                    directive,
+                    value,
+                    "auditEngine accepts On, Off or RelevantOnly",
+                ),
+            },
+            "auditlogparts" => match value.as_bytes().first() {
+                Some(b'+' | b'-')
+                    if !value[1..].is_empty()
+                        && value[1..].bytes().all(|c| b"ABCDEFGHIJKZ".contains(&c)) =>
+                {
+                    Self::AuditLogParts {
+                        add: value.starts_with('+'),
+                        parts: value[1..].to_owned(),
+                    }
+                }
+                _ => Self::unsupported(directive, value, "auditLogParts expects +PARTS or -PARTS"),
+            },
 
             _ => CtlDirective::unsupported(directive, value, "unrecognised ctl directive"),
         }
@@ -254,6 +290,8 @@ fn parse_id_ranges(value: &str) -> Option<Vec<RuleIdRange>> {
 /// Every field is an override: `None`/empty means "defer to the ruleset".
 #[derive(Debug, Default, Clone)]
 pub struct TransactionControls {
+    audit_engine: Option<AuditEngineMode>,
+    audit_parts: Vec<(bool, String)>,
     engine_mode: Option<RuleEngineMode>,
     removed_rules: Vec<RuleIdRange>,
     /// `(rule id, parsed target)` pairs from `ctl:ruleRemoveTargetById`.
@@ -276,6 +314,27 @@ pub struct TransactionControls {
 }
 
 impl TransactionControls {
+    /// The last audit mode selected by this transaction's rules.
+    pub fn audit_engine(&self) -> Option<AuditEngineMode> {
+        self.audit_engine
+    }
+
+    /// Apply the ordered audit-part additions and removals to a writer's defaults.
+    pub fn audit_log_parts(&self, base: &str) -> String {
+        "ABCDEFGHIJKZ"
+            .chars()
+            .filter(|part| {
+                let mut selected = base.contains(*part);
+                for (add, parts) in &self.audit_parts {
+                    if parts.contains(*part) {
+                        selected = *add;
+                    }
+                }
+                selected
+            })
+            .collect()
+    }
+
     /// Apply a directive to this transaction.
     ///
     /// Later directives win over earlier ones for single-valued settings;
@@ -283,6 +342,8 @@ impl TransactionControls {
     /// ModSecurity.
     pub fn apply(&mut self, directive: CtlDirective) {
         match directive {
+            CtlDirective::AuditEngine(mode) => self.audit_engine = Some(mode),
+            CtlDirective::AuditLogParts { add, parts } => self.audit_parts.push((add, parts)),
             CtlDirective::RuleEngine(mode) => self.engine_mode = Some(mode),
             CtlDirective::RuleRemoveById(mut ranges) => self.removed_rules.append(&mut ranges),
             CtlDirective::RuleRemoveTargetById { rule_id, target } => {
@@ -893,8 +954,8 @@ mod tests {
         // like it worked.
         for (directive, value) in [
             ("requestBodyProcessor", "YAML"),
-            ("auditEngine", "Off"),
-            ("auditLogParts", "+E"),
+            ("auditEngine", "invalid"),
+            ("auditLogParts", "+INVALID"),
             ("forceRequestBodyVariable", "Maybe"),
         ] {
             assert!(

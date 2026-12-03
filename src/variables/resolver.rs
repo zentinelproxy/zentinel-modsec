@@ -275,6 +275,20 @@ impl<'a> VariableResolver<'a> {
             }
             // The raw body, always, whichever body processor ran or none.
             // This is why ctl:forceRequestBodyVariable is accepted as a no-op.
+            VariableName::InboundDataError => scalar(
+                visit,
+                "INBOUND_DATA_ERROR",
+                if request.inbound_data_error { "1" } else { "0" },
+            ),
+            VariableName::OutboundDataError => scalar(
+                visit,
+                "OUTBOUND_DATA_ERROR",
+                if response.outbound_data_error {
+                    "1"
+                } else {
+                    "0"
+                },
+            ),
             VariableName::RequestBody => scalar(visit, "REQUEST_BODY", request.body_str()),
             VariableName::RequestBodyLength => scalar(
                 visit,

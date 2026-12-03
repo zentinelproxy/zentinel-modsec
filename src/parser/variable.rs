@@ -140,6 +140,10 @@ pub enum VariableName {
     RequestBody,
     /// `REQUEST_BODY_LENGTH`
     RequestBodyLength,
+    /// Request body exceeded its configured limit.
+    InboundDataError,
+    /// Response body exceeded its configured limit.
+    OutboundDataError,
     /// `QUERY_STRING`
     QueryString,
 
@@ -381,10 +385,12 @@ impl VariableName {
             | VariableName::RequestCookies
             | VariableName::RequestCookiesNames
             | VariableName::RequestBody
+            | VariableName::InboundDataError
             | VariableName::RequestBodyLength
             | VariableName::QueryString
             | VariableName::ResponseStatus
             | VariableName::ResponseHeaders
+            | VariableName::OutboundDataError
             | VariableName::ResponseBody
             | VariableName::ResponseContentType
             | VariableName::RemoteAddr
@@ -480,6 +486,8 @@ static VARIABLE_MAP: phf::Map<&'static str, VariableName> = phf_map! {
     "REQUEST_COOKIES" => VariableName::RequestCookies,
     "REQUEST_COOKIES_NAMES" => VariableName::RequestCookiesNames,
     "REQUEST_BODY" => VariableName::RequestBody,
+    "INBOUND_DATA_ERROR" => VariableName::InboundDataError,
+    "OUTBOUND_DATA_ERROR" => VariableName::OutboundDataError,
     "REQUEST_BODY_LENGTH" => VariableName::RequestBodyLength,
     "QUERY_STRING" => VariableName::QueryString,
     "RESPONSE_STATUS" => VariableName::ResponseStatus,

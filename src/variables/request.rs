@@ -58,6 +58,8 @@ pub struct RequestData {
     pub body_error: Option<String>,
     /// Request body.
     pub body: Vec<u8>,
+    /// Whether acquisition exceeded the configured body limit.
+    pub inbound_data_error: bool,
     /// Client IP address.
     pub client_ip: String,
     /// Client port.

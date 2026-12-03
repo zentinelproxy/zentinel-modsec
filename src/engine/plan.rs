@@ -41,6 +41,9 @@ struct TargetSources {
 pub(super) struct RulePlan {
     possible_sources: u64,
     pub(super) within_tx_key: Option<Box<str>>,
+    /// Union of the width sources for every target. Zero if any target
+    /// cannot be ruled out by width, including count and scalar targets.
+    all_width_sources: u8,
     targets: Vec<TargetPlan>,
     /// The presence and width tests available for each target, in rule order.
     sources: Vec<TargetSources>,
@@ -171,6 +174,12 @@ impl RulePlan {
                 widths: sources(spec),
             })
             .collect();
+        let all_width_sources = sources
+            .iter()
+            .try_fold(0, |mask, source| {
+                (source.widths != 0).then_some(mask | source.widths)
+            })
+            .unwrap_or(0);
         Self {
             within_tx_key: if rule.operator_spec.name == OperatorName::Within {
                 super::operand_macro::tx_key(&rule.operator_spec.argument)
@@ -178,6 +187,7 @@ impl RulePlan {
             } else {
                 None
             },
+            all_width_sources,
             possible_sources: if sources.is_empty() {
                 ALWAYS
             } else {
@@ -195,9 +205,14 @@ impl RulePlan {
         }
     }
 
-    /// False only when every target needs a collection or header that is absent.
-    pub(super) fn targets_absent(&self, widths: &Widths) -> bool {
+    /// Whether presence or width rules out every target before evaluation.
+    pub(super) fn rules_out_rule(&self, widths: &Widths) -> bool {
         self.possible_sources & widths.present == 0
+            || (self.all_width_sources != 0
+                && self
+                    .too_short
+                    .as_ref()
+                    .is_some_and(|bounds| widths.all_too_short(self.all_width_sources, bounds)))
     }
 
     /// Whether no value of the target at `position` can match, going by the
@@ -392,6 +407,18 @@ pub(super) struct Widths {
 }
 
 impl Widths {
+    /// Check only the collections selected by the mask.
+    fn all_too_short(&self, mut mask: u8, bounds: &TooShort) -> bool {
+        while mask != 0 {
+            let index = mask.trailing_zeros() as usize;
+            if !bounds.rules_out_all(self.collections[index]) {
+                return false;
+            }
+            mask &= mask - 1;
+        }
+        true
+    }
+
     pub(super) fn of(request: &RequestData) -> Self {
         let values = |c: &'_ HashMapCollection| Width::of(c.iter().map(|(_, value)| value));
         let names = |c: &'_ HashMapCollection| Width::of(c.entries().map(|(name, _)| name));
@@ -915,6 +942,37 @@ mod tests {
             ("/%61bc", &["11", "12"][..]),
         ] {
             same_on(&Request { uri, ..REQUEST }, rules, ids);
+        }
+    }
+
+    #[test]
+    fn whole_rule_width_checks_preserve_mixed_targets_and_chain_flow() {
+        let rules = r#"
+            SecRule ARGS|REQUEST_COOKIES "@rx ^[a-z]{6}$" "id:10,phase:1,pass,chain"
+                SecRule REQUEST_METHOD "@streq POST" "setvar:'tx.chain=1'"
+            SecRule ARGS|REQUEST_METHOD "@rx ^POST$" "id:11,phase:1,pass"
+            SecRule ARGS|&REQUEST_COOKIES "@rx ^0$" "id:12,phase:1,pass"
+            SecRule TX:chain "@eq 1" "id:13,phase:1,pass"
+            SecRule ARGS|REQUEST_COOKIES "!@rx ^[a-z]{6}$" "id:14,phase:1,pass"
+        "#;
+        for (uri, headers, ids) in [
+            ("/?x=abc", &[][..], &["11", "12", "14"][..]),
+            ("/?x=abcdef", &[][..], &["10", "11", "12", "13"][..]),
+            (
+                "/?x=abc",
+                &[("Cookie", "sid=abcdef")][..],
+                &["10", "11", "13", "14"][..],
+            ),
+        ] {
+            same_on(
+                &Request {
+                    uri,
+                    headers,
+                    ..REQUEST
+                },
+                rules,
+                ids,
+            );
         }
     }
 

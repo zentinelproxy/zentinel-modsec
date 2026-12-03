@@ -173,8 +173,6 @@ impl RulePlan {
                 widths: sources(spec),
             })
             .collect();
-        Self {
-            possible_sources: if sources.is_empty() {
         let all_width_sources = sources
             .iter()
             .try_fold(0, |mask, source| {
@@ -183,7 +181,7 @@ impl RulePlan {
             .unwrap_or(0);
         Self {
             all_width_sources,
-            possible_sources: if rule.variables.is_empty() {
+            possible_sources: if sources.is_empty() {
                 ALWAYS
             } else {
                 sources

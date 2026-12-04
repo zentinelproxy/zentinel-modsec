@@ -113,3 +113,52 @@ fn the_host_takes_the_directives_that_are_its_own() {
     plain.parse("SecOwnSetting first second\n").unwrap();
     assert!(matches!(plain.directives()[0], Directive::Unknown(_)));
 }
+
+#[test]
+fn directive_only_host_inherits_file_resolution() {
+    struct Own;
+    impl ParserHost for Own {
+        fn unknown_directive(&self, _: &str, _: &str, _: &SourceLocation) -> Result<()> {
+            Ok(())
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let child = dir.path().join("child.conf");
+    let data = dir.path().join("words.data");
+    std::fs::write(&data, "attack").unwrap();
+    std::fs::write(
+        &child,
+        "SecRule ARGS \"@pmFromFile words.data\" \"id:1,phase:2,pass\"",
+    )
+    .unwrap();
+    let root = dir.path().join("root.conf");
+    std::fs::write(&root, "SecOwnSetting yes\nInclude child.conf").unwrap();
+    for hosted in [false, true] {
+        let mut parser = Parser::new();
+        if hosted {
+            parser = parser.with_host(Arc::new(Own));
+        }
+        parser.parse_file(&root).unwrap();
+        let rule = parser
+            .directives()
+            .iter()
+            .find_map(|d| match d {
+                Directive::SecRule(r) => Some(r),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(Path::new(&rule.operator.argument), data);
+    }
+    let host = Own;
+    assert_eq!(
+        host.includes(Some(&root), Path::new("*.conf"))
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        host.data_file(Some(&root), Path::new("absent.data"))
+            .unwrap(),
+        Path::new("absent.data")
+    );
+}

@@ -63,16 +63,27 @@ pub trait ParserHost: Send + Sync {
 
     /// The files an `Include` operand names, in the order to read them.
     /// `declaring_file` is the file the directive is in, or `None` for one
-    /// in a string.
-    fn includes(&self, declaring_file: Option<&Path>, operand: &Path) -> Result<Vec<PathBuf>>;
+    /// in a string. The default uses the parser's normal working-directory-first
+    /// include resolution, then tries beside the declaring file.
+    fn includes(&self, declaring_file: Option<&Path>, operand: &Path) -> Result<Vec<PathBuf>> {
+        let mut parser = Parser::new();
+        parser.location.file = declaring_file.map(Path::to_path_buf);
+        parser
+            .resolve_include(&operand.to_string_lossy())
+            .map(|(_, files)| files)
+    }
 
     /// The file a `@pmFromFile` or `@ipMatchFromFile` operand names.
-    /// `declaring_file` is the file the rule is in.
-    fn data_file(&self, declaring_file: Option<&Path>, operand: &Path) -> Result<PathBuf>;
+    /// `declaring_file` is the file the rule is in. The default tries a relative
+    /// path beside that file when it exists, otherwise retains the operand.
+    fn data_file(&self, declaring_file: Option<&Path>, operand: &Path) -> Result<PathBuf> {
+        Ok(resolve_data_file(declaring_file, operand))
+    }
 
     /// A directive the parser does not know, with the rest of its line.
     /// `Ok` accepts it as the application's own; an error fails the parse,
-    /// and should name `location`.
+    /// and should name `location`. As the parser learns additional directives,
+    /// they stop reaching this callback; it only receives unrecognized names.
     fn unknown_directive(
         &self,
         name: &str,
@@ -317,15 +328,10 @@ impl Parser {
                 .into_owned();
             return Ok(());
         }
-        if std::path::Path::new(&operator.argument).is_absolute() {
-            return Ok(());
-        }
-        if let Some(parent) = self.location.file.as_ref().and_then(|f| f.parent()) {
-            let joined = parent.join(&operator.argument);
-            if joined.exists() {
-                operator.argument = joined.to_string_lossy().into_owned();
-            }
-        }
+        operator.argument =
+            resolve_data_file(self.location.file.as_deref(), Path::new(&operator.argument))
+                .to_string_lossy()
+                .into_owned();
         Ok(())
     }
 
@@ -688,6 +694,18 @@ impl Parser {
             .map(|v| v.as_slice())
             .unwrap_or(&[])
     }
+}
+
+fn resolve_data_file(declaring_file: Option<&Path>, operand: &Path) -> PathBuf {
+    if operand.is_relative() {
+        if let Some(parent) = declaring_file.and_then(Path::parent) {
+            let joined = parent.join(operand);
+            if joined.exists() {
+                return joined;
+            }
+        }
+    }
+    operand.to_path_buf()
 }
 
 /// Expand a glob pattern to the regular files it matches.

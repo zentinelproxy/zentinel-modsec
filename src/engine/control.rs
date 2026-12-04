@@ -16,8 +16,8 @@
 //! the subset that is not implemented would defeat the point.
 //!
 //! Reporting is a warning rather than a hard error because CRS ships
-//! directives this engine does not implement: rejecting those would make CRS unloadable, which is a worse
-//! outcome than running it with a known and stated gap.
+//! directives this engine does not implement: rejecting those would make CRS
+//! unloadable, which is a worse outcome than running it with a known and stated gap.
 
 use std::collections::HashSet;
 
@@ -320,6 +320,7 @@ impl TransactionControls {
     }
 
     /// Apply the ordered audit-part additions and removals to a writer's defaults.
+    /// Returns parts in canonical `ABCDEFGHIJKZ` order, omitting other base letters.
     pub fn audit_log_parts(&self, base: &str) -> String {
         "ABCDEFGHIJKZ"
             .chars()

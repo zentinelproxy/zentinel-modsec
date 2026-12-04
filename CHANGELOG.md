@@ -9,6 +9,16 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 ## [Unreleased]
 
+### Changed
+
+- Previously ignored `SecRequestBodyAccess Off` and `SecResponseBodyAccess Off`
+  now disable body inspection, and `SecResponseBodyMimeType` restricts response
+  inspection to listed types. Existing configurations may inspect less after
+  upgrading. This behavior change is intended for 0.15.0, not a patch release.
+- Configured body limits and actions now take effect, with INBOUND_DATA_ERROR
+  and OUTBOUND_DATA_ERROR exposed. Always set Reject or ProcessPartial with a
+  limit: without an action, overflowing chunks are discarded without blocking.
+
 ### Added
 
 - Accept request and response header bytes through the transaction API, retaining invalid UTF-8 for byte-aware operators.
@@ -21,7 +31,6 @@ CRS conformance: 5,060 of 5,184 runnable cases, unchanged.
 ### Added
 
 - `Operator::minimum_match_widths`, with a default, so existing implementations compile unchanged.
-- Enforce configured request and response body limits, limit actions, body access and response MIME types; expose INBOUND_DATA_ERROR and OUTBOUND_DATA_ERROR.
 - An opt-in profile-guided release build trained with full CRS request workloads.
 
 ### Performance

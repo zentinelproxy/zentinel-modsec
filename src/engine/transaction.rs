@@ -320,6 +320,19 @@ impl Transaction {
         Ok(())
     }
 
+    /// Add a request header supplied as HTTP bytes.
+    ///
+    /// Invalid UTF-8 is retained with the engine's existing byte representation,
+    /// so byte-aware operators inspect it without replacement characters. This
+    /// has the same matching semantics and limitations as body byte input; it
+    /// does not change the engine's internal string-based collections.
+    pub fn add_request_header_bytes(&mut self, name: &[u8], value: &[u8]) -> Result<()> {
+        self.add_request_header(
+            &crate::bytes::text_cow(name),
+            &crate::bytes::text_cow(value),
+        )
+    }
+
     /// Process request headers (Phase 1).
     pub fn process_request_headers(&mut self) -> Result<()> {
         self.phase = Phase::RequestHeaders;
@@ -455,6 +468,19 @@ impl Transaction {
     pub fn add_response_header(&mut self, name: &str, value: &str) -> Result<()> {
         self.response.add_header(name, value);
         Ok(())
+    }
+
+    /// Add a response header supplied as HTTP bytes.
+    ///
+    /// Invalid UTF-8 is retained with the engine's existing byte representation,
+    /// so byte-aware operators inspect it without replacement characters. This
+    /// has the same matching semantics and limitations as body byte input; it
+    /// does not change the engine's internal string-based collections.
+    pub fn add_response_header_bytes(&mut self, name: &[u8], value: &[u8]) -> Result<()> {
+        self.add_response_header(
+            &crate::bytes::text_cow(name),
+            &crate::bytes::text_cow(value),
+        )
     }
 
     /// Process response headers (Phase 3).

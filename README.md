@@ -109,6 +109,18 @@ Request bodies need `SecRequestBodyAccess On`; feed them with
 `append_request_body()` before `process_request_body()`. Response phases are
 `process_response_headers()` and `process_response_body()`.
 
+Always pair `SecRequestBodyLimit` or `SecResponseBodyLimit` with its corresponding
+`LimitAction Reject` (or `ProcessPartial`). Without an action, an overflowing
+chunk is discarded without an intervention. If the entire request body is
+appended in one call, an over-limit body is not inspected at all and the limit
+alone does not block the request. Check `intervention()` after each append.
+
+Body access `Off` now disables inspection, and `SecResponseBodyMimeType` restricts
+response inspection to the listed media types. These previously ignored settings
+can reduce inspection in existing configurations after upgrading. MIME matching
+is exact and case-insensitive, ignoring parameters such as `; charset=utf-8`.
+
+
 ### Detection only and anomaly scoring
 
 Under `SecRuleEngine DetectionOnly` rules match but never intervene;

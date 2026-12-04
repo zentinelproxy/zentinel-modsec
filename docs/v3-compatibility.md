@@ -104,3 +104,14 @@ imposes no filter, as in v3. Limits do not retroactively shrink an acquired body
 `SecRequestBodyNoFilesLimit` is not implemented by this change.
 `SecRequestBodyInMemoryLimit` remains unsupported: v3 rejects it and delegates
 buffering to the connector (`src/parser/seclang-parser.yy`).
+
+When setting a body limit, explicitly set the corresponding limit action to
+`Reject` or `ProcessPartial`. With no action, overflow discards the entire
+incoming chunk without a limit-generated intervention. A caller appending an
+entire over-limit request body in one call therefore inspects no body, and the
+limit alone allows the request. This is v3 behavior, not a safe default policy.
+
+Previously ignored body access and response MIME directives now take effect:
+`Off` disables inspection, and a MIME allowlist can reduce response inspection
+for existing configurations. MIME matching is exact and case-insensitive after
+removing parameters such as `; charset=utf-8`.

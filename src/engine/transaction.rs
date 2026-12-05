@@ -1289,7 +1289,7 @@ impl Transaction {
                 && self
                     .controls
                     .removes_from_variable(rule.id.as_deref(), rule.tags(), spec);
-            let mut each = |name: ResolvedName<'_>, value: Cow<'_, str>| {
+            let each = |name: ResolvedName<'_>, value: Cow<'_, str>| {
                 if filter_targets {
                     // Rendered only for a target a `ctl:` exclusion can concern.
                     let name = &name.rendered();
@@ -1318,18 +1318,18 @@ impl Transaction {
                     key,
                     lowered,
                     position,
-                }) => resolver.visit_tx_key(key, lowered, *position, &mut each),
+                }) => resolver.visit_tx_key(key, lowered, *position, each),
                 Some(TargetPlan::TxRegex { pattern, positions }) => resolver.visit_tx_regex(
                     spec,
                     pattern,
                     positions,
                     self.ruleset.initial_state().map(|state| state.tx()),
-                    &mut each,
+                    each,
                 ),
                 Some(TargetPlan::HeaderKey { key, lowered }) => {
-                    resolver.visit_header_key(key, lowered, &mut each)
+                    resolver.visit_header_key(key, lowered, each)
                 }
-                Some(TargetPlan::Resolver) | None => resolver.visit(spec, &mut each),
+                Some(TargetPlan::Resolver) | None => resolver.visit(spec, each),
             }
             if spec.count_mode {
                 test(TargetName::Count(spec.name), Cow::Owned(count.to_string()));

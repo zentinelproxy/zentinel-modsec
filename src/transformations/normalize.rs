@@ -527,39 +527,36 @@ impl Transformation for RemoveCommentsChar {
     }
 }
 
-/// SQL hex decode transformation.
+/// SQL hex decode transformation, as `sql_hex_decode.cc`: `0x` or `0X`
+/// followed by at least two hex digits starts a run of `0xHH` bytes, and the
+/// run ends at the first position without two more hex digits. Everything
+/// else, an odd trailing digit and a `0x` before fewer than two digits among
+/// it, is copied as it is.
 pub struct SqlHexDecode;
 
 impl Transformation for SqlHexDecode {
     fn transform<'a>(&self, input: &'a str) -> Cow<'a, str> {
-        // Decode SQL hex strings like 0x41424344 to ABCD
-        let mut result = Vec::with_capacity(input.len());
-        let mut chars = input.chars().peekable();
+        let raw = crate::bytes::request_bytes(input);
+        let b = &*raw;
+        let pair = |i: usize| {
+            let digit = |j: usize| b.get(j).copied().and_then(super::decode::hex_value);
+            Some(digit(i)? * 16 + digit(i + 1)?)
+        };
+        let mut result = Vec::with_capacity(b.len());
         let mut modified = false;
-
-        while let Some(c) = chars.next() {
-            if c == '0' && chars.peek() == Some(&'x') {
-                chars.next(); // consume 'x'
-                let mut hex = String::new();
-                while let Some(&next) = chars.peek() {
-                    if next.is_ascii_hexdigit() {
-                        hex.push(chars.next().unwrap());
-                    } else {
-                        break;
-                    }
-                }
-                // Decode hex pairs
-                let mut i = 0;
-                while i + 1 < hex.len() {
-                    if let Ok(byte) = u8::from_str_radix(&hex[i..i + 2], 16) {
-                        // The byte itself, not the character of its number
-                        result.push(byte);
-                    }
+        let mut i = 0;
+        while i < b.len() {
+            if b[i] == b'0' && matches!(b.get(i + 1), Some(b'x' | b'X')) && pair(i + 2).is_some() {
+                i += 2;
+                while let Some(byte) = pair(i) {
+                    // The byte itself, not the character of its number
+                    result.push(byte);
                     i += 2;
                 }
                 modified = true;
             } else {
-                crate::bytes::push_char(&mut result, c);
+                result.push(b[i]);
+                i += 1;
             }
         }
 
@@ -570,9 +567,9 @@ impl Transformation for SqlHexDecode {
         }
     }
 
-    // Decoding starts at `0x`; without one every character is copied.
+    // Decoding starts at `0x` or `0X`; without one every character is copied.
     fn leaves_unchanged(&self, input: &str) -> bool {
-        !contains_pair(input, b"0x")
+        !contains_pair(input, b"0x") && !contains_pair(input, b"0X")
     }
 
     fn name(&self) -> &'static str {
@@ -801,6 +798,25 @@ mod tests {
     fn sql_hex_decode_writes_bytes() {
         let out = SqlHexDecode.transform("0xff41 0xc3a9");
         assert_eq!(&*crate::bytes::request_bytes(&out), b"\xffA \xc3\xa9");
+    }
+
+    /// v3 decodes `0x`/`0X` followed by pairs of hex digits and copies the
+    /// rest as it is: an odd trailing digit, and a `0x` before fewer than two
+    /// digits (sql_hex_decode.cc:45-58).
+    #[test]
+    fn sql_hex_decode_copies_what_is_no_pair() {
+        let d = |s| SqlHexDecode.transform(s).into_owned();
+        assert_eq!(d("0x00exec"), "\0exec");
+        assert_eq!(d("0x414"), "A4");
+        assert_eq!(d("0x41424"), "AB4");
+        assert_eq!(d("0X4142"), "AB");
+        assert_eq!(d("0x4"), "0x4");
+        assert_eq!(d("0x"), "0x");
+        assert_eq!(d("0xg1 0X"), "0xg1 0X");
+        assert_eq!(d("a0x41b"), "aAb");
+        assert!(!SqlHexDecode.leaves_unchanged("0X41"));
+        assert!(SqlHexDecode.leaves_unchanged("0 x41"));
+        assert!(matches!(SqlHexDecode.transform("0x4"), Cow::Borrowed(_)));
     }
 
     /// libmodsecurity v3's normalize_path_inplace, as ported

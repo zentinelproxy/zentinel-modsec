@@ -92,16 +92,6 @@ pub(crate) fn request_bytes(s: &str) -> Cow<'_, [u8]> {
     Cow::Owned(out)
 }
 
-/// Append `c` to bytes a decoder builds: its UTF-8, or for a stand-in the
-/// byte it stands for.
-#[inline]
-pub(crate) fn push_char(out: &mut Vec<u8>, c: char) {
-    match raw_byte(c) {
-        Some(byte) => out.push(byte),
-        None => out.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes()),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

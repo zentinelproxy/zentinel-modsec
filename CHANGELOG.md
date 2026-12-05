@@ -9,6 +9,12 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 ## [Unreleased]
 
+### Changed
+
+- `t:md5` and `t:sha1` give the raw digest, as in ModSecurity v3, rather than its lowercase hex; CRS's `t:sha1,t:hexEncode` now yields the hex of the digest instead of the hex of the hex. A rule that compares the output of `t:md5` or `t:sha1` with a hex string needs `t:hexEncode` after it. `t:sha256`, which v3 does not have, still gives hex.
+- `SecRuleUpdateTargetByTag` appends or excludes targets of every rule carrying the tag, compared exactly, as in ModSecurity v3. It was skipped as an unknown directive, and no longer reaches `ParserHost::unknown_directive`. A replaced target, which v3 does not accept here, is reported and the directive skipped. These directives usually carry exclusions such as `!ARGS:password`, so a ruleset that already used them inspects less after upgrading.
+- `SecRuleUpdateTargetByMsg` does the same for every rule with the message, compared exactly.
+
 ### Added
 
 - `Transaction::process_uri_bytes` accepts the request line as bytes, as v3's `processURI`, retaining invalid UTF-8 for byte-aware operators.
@@ -16,20 +22,7 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 ### Fixed
 
 - `RuleMessage::log_line` writes a byte that is not UTF-8 as one `\xHH`, as v3's `toHexIfNeeded` does, and counts it as one byte for the 200-byte cut of `data`. It wrote the three bytes of the engine's stand-in character (`\xef\x9f\xbf` for `\xff`), and the cut could split them.
-### Changed
-
-- `t:md5` and `t:sha1` give the raw digest, as in ModSecurity v3, rather than its lowercase hex; CRS's `t:sha1,t:hexEncode` now yields the hex of the digest instead of the hex of the hex. A rule that compares the output of `t:md5` or `t:sha1` with a hex string needs `t:hexEncode` after it. `t:sha256`, which v3 does not have, still gives hex.
-
-### Fixed
-
 - `t:sqlHexDecode` decodes `0X` as well as `0x` and copies an odd trailing hex digit and a `0x` before fewer than two digits, as v3 does: `0x00exec` is a NUL and `exec`. It dropped the odd digit and the `0x`, so `0x00exec` became a NUL and `xec`.
-### Changed
-
-- `SecRuleUpdateTargetByTag` appends or excludes targets of every rule carrying the tag, compared exactly, as in ModSecurity v3. It was skipped as an unknown directive, and no longer reaches `ParserHost::unknown_directive`. A replaced target, which v3 does not accept here, is reported and the directive skipped. These directives usually carry exclusions such as `!ARGS:password`, so a ruleset that already used them inspects less after upgrading.
-- `SecRuleUpdateTargetByMsg` does the same for every rule with the message, compared exactly.
-
-### Fixed
-
 - A `ctl:ruleRemoveTargetById` or `ctl:ruleRemoveTargetByTag` whose target is no known variable, a regular expression (`ARGS:/^tok/`) or a list (`ARGS:a|ARGS:b`) is reported when the rules load, as it removes nothing. An unknown variable was reported only when the `ctl:` first fired, the others not at all.
 
 ## [0.15.0] - 2026-12-05

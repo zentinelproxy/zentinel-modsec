@@ -41,6 +41,10 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 - `TIME`, `TIME_EPOCH`, `TIME_DAY`, `TIME_HOUR`, `TIME_MIN`, `TIME_SEC`, `TIME_WDAY`, `TIME_MON`, `TIME_YEAR` and `DURATION` have the values ModSecurity v3 gives them, in the local time zone; they were parsed but matched nothing. `DURATION` counts wall-clock rather than CPU time. Adds a dependency on `chrono` (`clock` feature only).
 - A malformed XML attribute (`<a x=1>`, no value, a repeated name, an unclosed quote) sets `REQBODY_ERROR`, as libxml2 rejects the document; it was dropped and the rest of the body read as sound.
 
+### Changed
+
+- A count target is reported under its ModSecurity v3 name, the target without its `&` (`ARGS`, `TX:score`, `TX:regex(^score)`), rather than the engine's variant name (`&Args`, `&Tx`) in `MATCHED_VAR_NAME` and match data. `VariableName::seclang_name` and `VariableSpec::counted_name` expose these names.
+
 ## [0.14.2] - 2026-12-03
 
 CRS conformance: 5,060 of 5,184 runnable cases, unchanged.

@@ -46,8 +46,8 @@ fn targets_are_tested_in_written_order_with_counts_in_place() {
     ));
     assert_eq!(
         order(&tx),
-        "start REQUEST_METHOD=GET &Args=2 ARGS_NAMES:a=a ARGS_NAMES:b=b \
-         ARGS:a=1 ARGS:b=2 &RequestHeaders=0"
+        "start REQUEST_METHOD=GET ARGS=2 ARGS_NAMES:a=a ARGS_NAMES:b=b \
+         ARGS:a=1 ARGS:b=2 REQUEST_HEADERS:X-Absent=0"
     );
     let data = tx.matched_data();
     assert_eq!(data.len(), 1, "{data:?}");
@@ -71,7 +71,7 @@ fn a_removed_target_is_neither_tested_nor_counted() {
     ));
     assert_eq!(
         order(&tx),
-        "start ARGS:b=2 &Args=1 ARGS_NAMES:a=a ARGS_NAMES:b=b"
+        "start ARGS:b=2 ARGS=1 ARGS_NAMES:a=a ARGS_NAMES:b=b"
     );
 }
 
@@ -93,7 +93,7 @@ fn an_exclusion_applies_to_every_target_of_its_collection() {
     ));
     assert_eq!(
         order(&tx),
-        "start ARGS:b=2 ARGS:b=2 ARGS_NAMES:a=a ARGS_NAMES:b=b &Args=1 \
+        "start ARGS:b=2 ARGS:b=2 ARGS_NAMES:a=a ARGS_NAMES:b=b ARGS=1 \
          REQUEST_HEADERS:HOST=example.com"
     );
 }
@@ -128,7 +128,7 @@ fn a_chain_link_tests_what_the_starter_matched() {
     ));
     assert_eq!(
         order(&tx),
-        "start MATCHED_VARS:ARGS:b=2 &MatchedVarsNames=2"
+        "start MATCHED_VARS:ARGS:b=2 MATCHED_VARS_NAMES=2"
     );
 }
 
@@ -138,7 +138,7 @@ fn an_operand_macro_is_expanded_for_every_value() {
         "SecAction \"id:2,phase:1,pass,nolog,setvar:tx.want=2\"\n\
          SecRule ARGS|&ARGS|REQUEST_HEADERS:X-Absent \"@streq %{{tx.want}}\" \"id:3,phase:1,pass,{RECORD}\""
     ));
-    assert_eq!(order(&tx), "start ARGS:b=2 &Args=2");
+    assert_eq!(order(&tx), "start ARGS:b=2 ARGS=2");
 }
 
 #[test]

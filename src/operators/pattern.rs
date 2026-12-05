@@ -138,6 +138,19 @@ fn compile(
     LineRegex::build(&pattern, syntax, anchors)
 }
 
+/// The pattern compiled at once as `@rx` compiles it, with PCRE's
+/// `PCRE2_DOTALL` and `PCRE2_MULTILINE`, as `@verifyCC` compiles its argument
+/// (`VerifyCC::init` in v3's operators/verify_cc.cc) and `Utils::Regex`
+/// compiles one by default (utils/regex.cc).
+pub(super) fn compile_multi_line(pattern: &str) -> Result<LineRegex> {
+    let error = |source: regex::Error| Error::RegexCompile {
+        pattern: pattern.to_string(),
+        source,
+    };
+    let (hir, syntax) = parse(pattern).map_err(|e| error(regex::Error::Syntax(e)))?;
+    compile(pattern, syntax, LineAnchors::of(&hir)).map_err(error)
+}
+
 /// The pattern with each `\x{HH}` of at most a byte's value written `\xHH`.
 ///
 /// Without UTF, PCRE reads `\x{e2}` as the byte 0xE2, as it reads `\xe2`

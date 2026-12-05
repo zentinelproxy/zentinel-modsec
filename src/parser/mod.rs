@@ -30,7 +30,7 @@ pub use action::{
 };
 pub use directive::{
     BodyLimitAction, Directive, RuleEngineMode, RuleIdSelector, SecAction, SecMarker, SecRule,
-    UpdateTargetById, UpdateTargetByMetadata,
+    UnicodeMapFile, UpdateTargetById, UpdateTargetByMetadata,
 };
 pub use lexer::{Lexer, Token, TokenKind};
 pub use operator::{OperatorName, OperatorSpec};
@@ -300,6 +300,10 @@ impl Parser {
                 Ok(Directive::SecResponseBodyMimeTypesClear)
             }
             "include" => self.parse_include(lexer),
+            "secunicodemapfile" => Ok(self.parse_unicode_map_file(lexer)?.map_or_else(
+                || Directive::Unknown(name.to_string()),
+                Directive::SecUnicodeMapFile,
+            )),
             // Recognized engine-config/metadata directives that have no effect on
             // rule evaluation — skip quietly rather than warning.
             "seccomponentsignature" | "seccollectiontimeout" => {
@@ -368,18 +372,54 @@ impl Parser {
         ) {
             return Ok(());
         }
-        if let Some(host) = &self.host {
-            operator.argument = host
-                .data_file(self.location.file.as_deref(), Path::new(&operator.argument))?
-                .to_string_lossy()
-                .into_owned();
-            return Ok(());
-        }
-        operator.argument =
-            resolve_data_file(self.location.file.as_deref(), Path::new(&operator.argument))
-                .to_string_lossy()
-                .into_owned();
+        operator.argument = self
+            .data_file(Path::new(&operator.argument))?
+            .to_string_lossy()
+            .into_owned();
         Ok(())
+    }
+
+    /// The data file an operand of the file being parsed names: the host's
+    /// answer, or the operand beside that file when it exists there.
+    fn data_file(&self, operand: &Path) -> Result<PathBuf> {
+        let declaring_file = self.location.file.as_deref();
+        match &self.host {
+            Some(host) => host.data_file(declaring_file, operand),
+            None => Ok(resolve_data_file(declaring_file, operand)),
+        }
+    }
+
+    /// Parse a `SecUnicodeMapFile <file> <code page>` directive, as v3's
+    /// `seclang-parser.yy` does: the code page is the last word, and the
+    /// words before it are the file, resolved as a `@pmFromFile` file is.
+    /// v3 refuses a directive without a code page; this engine skipped every
+    /// `SecUnicodeMapFile` before it knew the directive, and skips such a
+    /// one with a warning (`None`).
+    fn parse_unicode_map_file(&mut self, lexer: &mut Lexer) -> Result<Option<UnicodeMapFile>> {
+        let argument = lexer.remaining_argument();
+        // v3's scanner takes digits only for the code page
+        let parsed = argument
+            .rsplit_once([' ', '\t'])
+            .filter(|(file, code_page)| {
+                !file.trim_end().is_empty()
+                    && !code_page.is_empty()
+                    && code_page.bytes().all(|b| b.is_ascii_digit())
+            })
+            .and_then(|(file, code_page)| Some((file.trim_end(), code_page.parse::<f64>().ok()?)));
+        let Some((file, code_page)) = parsed else {
+            tracing::warn!(
+                directive = "SecUnicodeMapFile",
+                argument = %argument,
+                location = %self.location,
+                "expected a map file and a numeric code page; the directive was skipped"
+            );
+            return Ok(None);
+        };
+        Ok(Some(UnicodeMapFile {
+            path: self.data_file(Path::new(file))?,
+            code_page,
+            location: self.location.clone(),
+        }))
     }
 
     /// Parse a SecAction directive.

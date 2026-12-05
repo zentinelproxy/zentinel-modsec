@@ -10,10 +10,11 @@
 //!
 //! The corpus runs in the configuration upstream documents for it
 //! (`tests/regression/README.md`, rule 900005): **`DetectionOnly` at paranoia
-//! level 4**. That is deliberate on their part and important to understand
-//! here: in detection-only mode `block` never blocks, the paranoia gates never
-//! fire, and the anomaly score never reaches 949110. So this measures whether
-//! individual rules *match*. It says nothing about whether the WAF *decides*
+//! level 4**, with the unicode map ModSecurity's recommended configuration
+//! loads (`tests/data/unicode.mapping`). That is deliberate on their part and
+//! important to understand here: in detection-only mode `block` never blocks,
+//! the paranoia gates never fire, and the anomaly score never reaches 949110.
+//! So this measures whether individual rules *match*. It says nothing about whether the WAF *decides*
 //! correctly.
 //!
 //! That distinction is not academic. A set of defects that made a stock CRS
@@ -85,7 +86,9 @@ use zentinel_modsec::ModSecurity;
 /// two).
 /// 5060: the multipart processor is v3's, with its strict checks and
 /// `MULTIPART_*` flags (920120 sixteen, 920121 one).
-const MIN_PASSING: u32 = 5060;
+/// 5063: `SecUnicodeMapFile` loads `unicode.mapping` for code page 20127, as
+/// `modsecurity.conf-recommended` does (941100 tests 8 and 9, 942100 test 17).
+const MIN_PASSING: u32 = 5063;
 
 /// Corpus stages that cannot be driven from here: an `encoded_request` payload,
 /// or an expectation that is not about rule IDs (`status`, `match_regex`).
@@ -194,10 +197,15 @@ const FTW_SETUP: &str = r#"SecAction "id:900005,phase:1,nolog,pass,\
 fn load(dir: &Path, extra: &str) -> ModSecurity {
     let dir = std::fs::canonicalize(dir).expect("CRS dir");
     let d = dir.display();
+    // The unicode map is the one `modsecurity.conf-recommended` loads in the
+    // ModSecurity images CRS runs its corpus against, copied from
+    // ModSecurity v3's `unicode.mapping`.
+    let map = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/unicode.mapping");
+    let map = map.display();
     // Include directives rather than spliced file contents: CRS `.data` paths
     // are relative to the rule file naming them.
     let cfg = format!(
-        "SecRuleEngine On\nSecRequestBodyAccess On\n\
+        "SecRuleEngine On\nSecRequestBodyAccess On\nSecUnicodeMapFile {map} 20127\n\
          Include \"{d}/crs-setup.conf\"\n{extra}\nInclude \"{d}/rules/*.conf\"\n"
     );
     ModSecurity::from_string(&cfg).expect("CRS should load")

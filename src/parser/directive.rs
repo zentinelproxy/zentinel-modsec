@@ -54,10 +54,24 @@ pub enum Directive {
     SecResponseBodyMimeType(Vec<String>),
     /// Clear the configured response media types.
     SecResponseBodyMimeTypesClear,
+    /// SecUnicodeMapFile directive - the unicode map `t:urlDecodeUni`
+    /// consults.
+    SecUnicodeMapFile(UnicodeMapFile),
     /// Include directive - include another file.
     Include(PathBuf),
     /// Unknown directive (logged and skipped).
     Unknown(String),
+}
+
+/// A parsed `SecUnicodeMapFile <file> <code page>` directive.
+#[derive(Debug, Clone)]
+pub struct UnicodeMapFile {
+    /// The map file, resolved as a `@pmFromFile` file is.
+    pub path: PathBuf,
+    /// The code page whose section of the file is read.
+    pub code_page: f64,
+    /// Source location for diagnostics.
+    pub location: SourceLocation,
 }
 
 /// A rule ID selector: a single ID or an inclusive ID range.

@@ -64,7 +64,9 @@ pub fn compile_operator(spec: &OperatorSpec) -> Result<Arc<dyn Operator>> {
         }
         OperatorName::NoMatch => Ok(Arc::new(NoMatchOperator)),
         OperatorName::UnconditionalMatch => Ok(Arc::new(UnconditionalMatchOperator)),
-        OperatorName::ValidateByteRange => Ok(Arc::new(ValidateByteRangeOperator::new(argument))),
+        OperatorName::ValidateByteRange => {
+            Ok(Arc::new(ValidateByteRangeOperator::try_new(argument)?))
+        }
         // Placeholder operators - acknowledge but don't match
         OperatorName::VerifyCc | OperatorName::VerifySsn | OperatorName::VerifyCpf => {
             Ok(Arc::new(NoMatchOperator))
@@ -113,30 +115,93 @@ impl Operator for UnconditionalMatchOperator {
 
 /// Validates that all bytes are within specified ranges.
 pub struct ValidateByteRangeOperator {
-    #[allow(dead_code)]
     ranges: Vec<(u8, u8)>,
 }
 
+/// A `@validateByteRange` entry ModSecurity v3 rejects, with v3's reason.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct InvalidByteRange {
+    /// The entry as written between commas.
+    pub entry: String,
+    /// Why v3 rejects it, in the words of `ValidateByteRange::getRange`.
+    pub reason: String,
+}
+
 impl ValidateByteRangeOperator {
-    /// Create a new byte range validator.
+    /// Create a byte range validator, skipping every entry ModSecurity v3
+    /// rejects.
     pub fn new(spec: &str) -> Self {
-        // Parse ranges like "9,10,13,32-126"
+        Self::parse(spec).0
+    }
+
+    /// Create a byte range validator, or fail at the first entry ModSecurity
+    /// v3 rejects, as v3 fails the rule (`ValidateByteRange::init`).
+    pub fn try_new(spec: &str) -> Result<Self> {
+        match Self::parse(spec) {
+            (operator, invalid) if invalid.is_empty() => Ok(operator),
+            (_, invalid) => Err(crate::error::Error::Config {
+                message: format!(
+                    "invalid @validateByteRange entry '{}': {}",
+                    invalid[0].entry, invalid[0].reason
+                ),
+            }),
+        }
+    }
+
+    /// Read a comma-separated list such as `9,10,13,32-126` as ModSecurity
+    /// v3 reads it (`ValidateByteRange::getRange` and `init`,
+    /// src/operators/validate_byte_range.cc): an entry is a byte or two
+    /// joined by the first `-`, each read with `std::stoi`. The validator
+    /// checks the entries v3 accepts; the others are returned.
+    pub(crate) fn parse(spec: &str) -> (Self, Vec<InvalidByteRange>) {
         let mut ranges = Vec::new();
-        for part in spec.split(',') {
-            let part = part.trim();
-            if part.contains('-') {
-                let parts: Vec<&str> = part.split('-').collect();
-                if parts.len() == 2 {
-                    if let (Ok(start), Ok(end)) = (parts[0].parse(), parts[1].parse()) {
-                        ranges.push((start, end));
-                    }
-                }
-            } else if let Ok(byte) = part.parse() {
-                ranges.push((byte, byte));
+        let mut invalid = Vec::new();
+        for entry in spec.split(',') {
+            match byte_range(entry) {
+                Ok(range) => ranges.push(range),
+                Err(reason) => invalid.push(InvalidByteRange {
+                    entry: entry.to_string(),
+                    reason,
+                }),
             }
         }
-        Self { ranges }
+        (Self { ranges }, invalid)
     }
+}
+
+/// One entry of a `@validateByteRange` list, or v3's reason for rejecting it.
+fn byte_range(entry: &str) -> std::result::Result<(u8, u8), String> {
+    let number = |text: &str| {
+        stoi(text).ok_or_else(|| format!("Not able to convert '{text}' into a number"))
+    };
+    let Some((start, end)) = entry.split_once('-') else {
+        let byte = number(entry)?;
+        let byte = u8::try_from(byte).map_err(|_| format!("Invalid byte value: {byte}"))?;
+        return Ok((byte, byte));
+    };
+    let (start, end) = (number(start)?, number(end)?);
+    let start = u8::try_from(start).map_err(|_| format!("Invalid range start value: {start}"))?;
+    let end = u8::try_from(end).map_err(|_| format!("Invalid range end value: {end}"))?;
+    if start > end {
+        return Err(format!("Invalid range: {start}-{end}"));
+    }
+    Ok((start, end))
+}
+
+/// The number `std::stoi` reads: after leading white space, an optional sign
+/// and at least one decimal digit; whatever follows the digits is ignored.
+/// `None` where `stoi` throws, for no digit or a value outside `int`.
+fn stoi(text: &str) -> Option<i32> {
+    let text = text.trim_start_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r']);
+    let digits_from = usize::from(text.starts_with(['+', '-']));
+    let digits = text[digits_from..]
+        .bytes()
+        .take_while(u8::is_ascii_digit)
+        .count();
+    if digits == 0 {
+        return None;
+    }
+    text[..digits_from + digits].parse().ok()
 }
 
 impl Operator for ValidateByteRangeOperator {

@@ -108,6 +108,25 @@ SecAction "id:3,phase:2,pass"
     }
 }
 
+/// v3 reads the scope regardless of case (src/actions/disruptive/allow.cc:34).
+#[test]
+fn the_allow_scope_is_read_regardless_of_case() {
+    let (matched, _) = run(r#"
+SecRuleEngine On
+SecAction "id:1,phase:1,allow:PHASE"
+SecAction "id:2,phase:1,pass"
+SecAction "id:3,phase:2,pass"
+"#);
+    assert_eq!(matched, ["1", "3"]);
+    let (matched, _) = run(r#"
+SecRuleEngine On
+SecAction "id:1,phase:1,allow:Request"
+SecAction "id:2,phase:2,pass"
+SecAction "id:3,phase:3,pass"
+"#);
+    assert_eq!(matched, ["1", "3"]);
+}
+
 /// v3 refuses an `allow` scope other than phase or request
 /// (src/actions/disruptive/allow.cc:42-45).
 #[test]

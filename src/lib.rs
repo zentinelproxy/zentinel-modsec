@@ -50,6 +50,7 @@ pub(crate) mod bytes;
 pub mod engine;
 pub mod error;
 pub mod libinjection;
+pub(crate) mod line_regex;
 pub mod operators;
 pub mod parser;
 pub mod transformations;

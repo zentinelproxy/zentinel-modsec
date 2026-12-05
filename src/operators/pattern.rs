@@ -5,21 +5,25 @@
 use super::requirements::MatchRequirements;
 use super::traits::{Operator, OperatorResult};
 use crate::error::{Error, Result};
+use crate::line_regex::{LineAnchors, LineRegex, Syntax};
 use aho_corasick::AhoCorasick;
 use once_cell::sync::OnceCell;
-use regex::bytes::{Regex, RegexBuilder};
 
 /// Regex operator (@rx) with lazy compilation.
 ///
 /// Matched as ModSecurity matches: PCRE without its UTF flag and with DOTALL
-/// (`Regex::Regex` in libmodsecurity v3). The pattern runs over the value's
-/// bytes, so `\xe2\x80\x99` in a CRS pattern is the three bytes of `’`
+/// and MULTILINE (`Regex::Regex` in libmodsecurity v3, which `Rx::init` asks
+/// for MULTILINE unless built with `MODSEC_REGEX_DOLLAR_ENDONLY`). `^` and `$`
+/// match at the start and end of each line, a line ending at a line feed as
+/// PCRE's default newline has it; `\A` and `\z` anchor to the whole value.
+/// As in PCRE, `^` does not match after a newline that ends the value (see
+/// [`LineRegex`]). The pattern runs over the value's bytes, so `\xe2\x80\x99` in a CRS pattern is the three bytes of `’`
 /// rather than U+00E2 and two control characters; `\w`, `\d`, `\s`, `\b` and
 /// `(?i)` are ASCII; and `.` is any byte, a newline included. A byte the
 /// decoders kept because it was not UTF-8 is matched as that byte
 /// (crate::bytes). A pattern that only Unicode mode can express (`\p{L}`, a
 /// class of non-ASCII characters) is compiled in Unicode mode, still over the
-/// value's bytes and with DOTALL.
+/// value's bytes and with DOTALL and MULTILINE.
 ///
 /// The pattern's *syntax* is validated when the rule is loaded, but the
 /// automaton is only built on first use — CRS defines hundreds of regex rules
@@ -33,9 +37,11 @@ pub struct RxOperator {
     /// `None` once compilation has been attempted and failed, so a pattern
     /// that passes syntax validation but cannot be built (an oversized
     /// program, say) is reported once rather than retried per request.
-    compiled: OnceCell<Option<Regex>>,
-    /// Whether the pattern needs Unicode mode (see [`parse`]).
-    unicode: bool,
+    compiled: OnceCell<Option<LineRegex>>,
+    /// The mode [`parse`] chose for the pattern.
+    syntax: Syntax,
+    /// What the pattern's `^` and `$` need, from the same parse.
+    anchors: LineAnchors,
     /// What the pattern says every match needs, checked before the regex
     /// runs. A value it rules out never reaches the regex, so a pattern that
     /// cannot be built is reported at the first value that does.
@@ -58,7 +64,7 @@ impl RxOperator {
             });
         }
 
-        let (hir, unicode) = parse(pattern).map_err(|e| Error::RegexCompile {
+        let (hir, syntax) = parse(pattern).map_err(|e| Error::RegexCompile {
             pattern: pattern.to_string(),
             source: regex::Error::Syntax(e),
         })?;
@@ -66,7 +72,8 @@ impl RxOperator {
         Ok(Self {
             pattern_str: pattern.to_string(),
             compiled: OnceCell::new(),
-            unicode,
+            syntax,
+            anchors: LineAnchors::of(&hir),
             requirements: MatchRequirements::of(&hir),
         })
     }
@@ -78,55 +85,56 @@ impl RxOperator {
     /// build, for instance. It is reported once, because a rule that cannot
     /// match must not do so silently.
     #[inline]
-    fn get_regex(&self) -> Option<&Regex> {
+    fn get_regex(&self) -> Option<&LineRegex> {
         self.compiled
-            .get_or_init(|| match compile(&self.pattern_str, self.unicode) {
-                Ok(regex) => Some(regex),
-                Err(e) => {
-                    tracing::error!(
-                        pattern = %self.pattern_str,
-                        error = %e,
-                        "regex could not be compiled at first use; this rule can never match"
-                    );
-                    None
-                }
-            })
+            .get_or_init(
+                || match compile(&self.pattern_str, self.syntax, self.anchors) {
+                    Ok(regex) => Some(regex),
+                    Err(e) => {
+                        tracing::error!(
+                            pattern = %self.pattern_str,
+                            error = %e,
+                            "regex could not be compiled at first use; this rule can never match"
+                        );
+                        None
+                    }
+                },
+            )
             .as_ref()
     }
 }
 
-/// The pattern parsed as PCRE reads it for ModSecurity (bytes, DOTALL), and
-/// `false`; or, for a pattern only Unicode mode can express, parsed in that
-/// mode, and `true`. The error is Unicode mode's, as text, when neither
-/// parses.
-fn parse(pattern: &str) -> std::result::Result<(regex_syntax::hir::Hir, bool), String> {
-    let parser = |unicode: bool| {
-        regex_syntax::ParserBuilder::new()
-            .unicode(unicode)
-            .utf8(false)
-            .dot_matches_new_line(true)
-            .build()
+/// The pattern parsed as PCRE reads it for ModSecurity (bytes, DOTALL,
+/// MULTILINE), and that mode; or, for a pattern only Unicode mode can express,
+/// parsed in that mode, and it. The error is Unicode mode's, as text, when
+/// neither parses.
+fn parse(pattern: &str) -> std::result::Result<(regex_syntax::hir::Hir, Syntax), String> {
+    let syntax = |unicode: bool| Syntax {
+        unicode,
+        case_insensitive: false,
     };
-    match parser(false).parse(&byte_escapes(pattern)) {
-        Ok(hir) => Ok((hir, false)),
-        Err(_) => parser(true)
+    match syntax(false).parse(&byte_escapes(pattern)) {
+        Ok(hir) => Ok((hir, syntax(false))),
+        Err(_) => syntax(true)
             .parse(pattern)
-            .map(|hir| (hir, true))
+            .map(|hir| (hir, syntax(true)))
             .map_err(|e| e.to_string()),
     }
 }
 
-/// The pattern compiled in the mode [`parse`] chose.
-fn compile(pattern: &str, unicode: bool) -> std::result::Result<Regex, regex::Error> {
-    let pattern = if unicode {
+/// The pattern compiled in the mode [`parse`] chose, with what its parse
+/// found of its line anchors.
+fn compile(
+    pattern: &str,
+    syntax: Syntax,
+    anchors: LineAnchors,
+) -> std::result::Result<LineRegex, regex::Error> {
+    let pattern = if syntax.unicode {
         std::borrow::Cow::Borrowed(pattern)
     } else {
         byte_escapes(pattern)
     };
-    RegexBuilder::new(&pattern)
-        .unicode(unicode)
-        .dot_matches_new_line(true)
-        .build()
+    LineRegex::build(&pattern, syntax, anchors)
 }
 
 /// The pattern with each `\x{HH}` of at most a byte's value written `\xHH`.
@@ -187,6 +195,7 @@ impl Operator for RxOperator {
         let Some(regex) = self.get_regex() else {
             return OperatorResult::no_match();
         };
+        let regex = regex.for_haystack(haystack);
 
         if regex.captures_len() == 1 {
             // The matched bytes back as text, as below
@@ -236,7 +245,7 @@ impl Operator for RxOperator {
             matched: !self.requirements.rule_out(haystack)
                 && self
                     .get_regex()
-                    .is_some_and(|regex| regex.is_match(haystack)),
+                    .is_some_and(|regex| regex.for_haystack(haystack).is_match(haystack)),
             ..OperatorResult::default()
         }
     }

@@ -107,3 +107,20 @@ SecAction "id:3,phase:2,pass"
         assert_eq!(matched, ["1", "2", "3"], "{allow}");
     }
 }
+
+/// v3 refuses an `allow` scope other than phase or request
+/// (src/actions/disruptive/allow.cc:42-45).
+#[test]
+fn an_unknown_allow_scope_does_not_load() {
+    let error = ModSecurity::from_string(
+        r#"
+SecRuleEngine On
+SecAction "id:1,phase:1,allow:requets"
+"#,
+    )
+    .expect_err("an unknown allow scope should not load");
+    assert_eq!(
+        error.to_string(),
+        "invalid argument for action 'allow': scope must be phase or request, not 'requets'"
+    );
+}

@@ -162,7 +162,12 @@ SecRule TX "@streq 10" "phase:1,pass,nolog,setvar:'!tx.copy'"
     assert_eq!(
         seen.matched_data[..4],
         [
-            (Some("3".into()), "&Tx".into(), "0".into(), Some("0".into())),
+            (
+                Some("3".into()),
+                "TX:limit".into(),
+                "0".into(),
+                Some("0".into())
+            ),
             (
                 Some("5".into()),
                 "TX:level".into(),

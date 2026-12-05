@@ -56,7 +56,7 @@ fn each_matching_rule_leaves_its_first_match_in_order() {
             entry("1", "ARGS:a", "banana", Some("a")),
             entry("2", "REQUEST_METHOD", "GET", Some("GET")),
             entry("3", "ARGS:c", "xy", Some("xy")),
-            entry("5", "&Args", "3", Some("3")),
+            entry("5", "ARGS", "3", Some("3")),
         ]
     );
 }
@@ -114,7 +114,7 @@ fn matched_vars_hold_every_value_of_the_rule_before() {
         tx.matched_data(),
         [
             entry("1", "ARGS:a", "banana", Some("a")),
-            entry("2", "&MatchedVars", "2", Some("2")),
+            entry("2", "MATCHED_VARS", "2", Some("2")),
             entry("3", "ARGS:a", "banana", Some("a")),
             entry("4", "MATCHED_VARS_NAMES:ARGS:b", "ARGS:b", Some("ARGS:b")),
             entry("5", "ARGS:a", "banana", Some("a")),
@@ -142,7 +142,7 @@ fn a_rule_without_targets_clears_the_matched_variables() {
         tx.matched_data(),
         [
             entry("1", "ARGS:a", "one", Some("one")),
-            entry("3", "&MatchedVars", "0", Some("0")),
+            entry("3", "MATCHED_VARS", "0", Some("0")),
             entry("4", "MATCHED_VAR", "0", Some("0")),
         ]
     );
@@ -194,7 +194,7 @@ fn the_records_can_be_read_between_phases_and_again() {
     let second = [
         entry("1", "ARGS:a", "banana", Some("a")),
         entry("2", "MATCHED_VAR", "avocado", Some("avocado")),
-        entry("3", "&MatchedVars", "1", Some("1")),
+        entry("3", "MATCHED_VARS", "1", Some("1")),
     ];
     assert_eq!(tx.matched_rules(), ["1", "2", "3"]);
     assert_eq!(tx.matched_data(), second);

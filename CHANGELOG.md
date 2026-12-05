@@ -23,6 +23,7 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 - `status` sets the response status of a rule that redirects or drops, as in ModSecurity v3: `redirect` keeps a status from 301 to 307 and answers 302 otherwise, and `drop` keeps any status but 200. Both ignored it; `drop` without a status still answers 444.
 - The logging phase runs after an intervention, as in ModSecurity v3, so rules that report in phase 5 see a blocked request; the answer the transaction has stands. `allow:phase` and `allow:request` were read as `allow`: `allow:phase` now ends its phase, `allow:request` skips the request phases and ends the phase from phase 3 on, and a plain `allow` leaves the logging phase to run. An `allow` does nothing under `DetectionOnly`. An `allow` scope other than `phase` or `request` is a load error, as in v3.
+- With CRS, the logging-phase rules (RESPONSE-980) now run after a block, so `matched_rules()` and the anomaly score read after `process_logging()` include them.
 
 ## [0.14.2] - 2026-12-03
 

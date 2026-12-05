@@ -53,6 +53,7 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 - `t:jsDecode`, `t:cssDecode` and `t:sqlHexDecode` write an escape below 256 (`\xff`, `\u00e9`, a CSS `\ff`, `0xff`) as that byte, as v3 does, not as the two-byte UTF-8 of the Latin-1 character.
 - `t:base64Encode`, `t:hexEncode`, `t:urlEncode`, `t:md5`, `t:sha1` and `t:sha256` read a byte that is not UTF-8 as itself, not as its three-byte stand-in: `%ff` decoded and base64-encoded is `/w==`.
 - `t:jsDecode` decodes octal escapes, `\a`, `\b`, `\f` and `\v`, drops a backslash before any other character and folds `\uff01`..`\uff5e` to ASCII, as v3 does. It left these escapes with their backslash.
+- `t:cssDecode` drops a backslash before a character that is no hex digit, a backslash before a line feed or at the end of the value, takes any whitespace after the digits as part of the escape and folds `\ff01`..`\ff5e` to ASCII, as v3 does.
 
 ## [0.14.2] - 2026-12-03
 

@@ -56,6 +56,10 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 - `t:cssDecode` drops a backslash before a character that is no hex digit, a backslash before a line feed or at the end of the value, takes any whitespace after the digits as part of the escape and folds `\ff01`..`\ff5e` to ASCII, as v3 does.
 - `t:jsDecode` and `t:cssDecode` keep only the low byte of an escaped code point above 255 that is no fullwidth form of ASCII, as v3 does: `\u4f60` is `` ` ``. They wrote the UTF-8 of the character.
 
+### Fixed
+
+- `setsid`, `setuid`, `deprecatevar`, `exec`, `append` and `prepend` parse to their own `DataAction`, and `proxy`, `pause` and `xmlns` are left out of the rule's actions. They were parsed as `noauditlog`, which replaced an `auditlog` of the same rule. None of them is executed, as before, and each is now warned about at load.
+
 ## [0.14.2] - 2026-12-03
 
 CRS conformance: 5,060 of 5,184 runnable cases, unchanged.

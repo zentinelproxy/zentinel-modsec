@@ -4,7 +4,7 @@ use super::Transformation;
 use std::borrow::Cow;
 
 /// The value of an ASCII hex digit.
-fn hex_value(c: u8) -> Option<u8> {
+pub(super) fn hex_value(c: u8) -> Option<u8> {
     (c as char).to_digit(16).map(|d| d as u8)
 }
 

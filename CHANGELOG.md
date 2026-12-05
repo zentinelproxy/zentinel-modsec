@@ -9,6 +9,10 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 ## [Unreleased]
 
+### Fixed
+
+- `t:sqlHexDecode` decodes `0X` as well as `0x` and copies an odd trailing hex digit and a `0x` before fewer than two digits, as v3 does: `0x00exec` is a NUL and `exec`. It dropped the odd digit and the `0x`, so `0x00exec` became a NUL and `xec`.
+
 ## [0.15.0] - 2026-12-05
 
 CRS conformance: 5,060 of 5,184 runnable cases, unchanged. Read **Changed** before

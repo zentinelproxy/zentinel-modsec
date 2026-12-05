@@ -18,6 +18,7 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 - `zentinel-modsec test` runs phase 2 for a request without `--body`, so a phase 2 rule over the method, query string or headers is no longer reported as allowed.
 - Load a `@pmFromFile` or `@pmf` phrase file that holds no phrase; its rule matches nothing, as in ModSecurity v3.
+- `@containsWord` matches only where no ASCII letter adjoins the word, as in ModSecurity v3; it was `@contains`, so `report` matched `reports`.
 
 ## [0.14.2] - 2026-12-03
 

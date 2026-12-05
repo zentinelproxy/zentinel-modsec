@@ -12,7 +12,8 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 Read **Changed** before upgrading: `SecRuleUpdateActionById`, which was ignored,
 now takes effect, and an update without a disruptive action turns off the
 blocking of the rule it names; `^` and `$` in `@rx` and in regex key selections
-now match at every line of a value, not only at its ends; `compile_operator`
+now match at every line of a value, not only at its ends; `@verifyCC` now
+matches, so a negated one no longer matches every value; `compile_operator`
 returns an error for a malformed `@validateByteRange` entry, and entries such as
 `48-57abc` are now read as ranges.
 
@@ -22,6 +23,7 @@ returns an error for a malformed `@validateByteRange` entry, and entries such as
 - `@rx` matches with PCRE's MULTILINE flag, as ModSecurity v3 compiles it: `^` and `$` match at the start and end of every line of a value, not only of the whole value. `@rx ^foo` now matches `bar\nfoo`. `\A` and `\z` still anchor to the whole value, and, as in PCRE, `^` does not match after a line feed that ends the value.
 - Regular-expression key selections (`ARGS:/.../`, `TX:/.../`, `!ARGS:/.../`) match with DOTALL and MULTILINE, as v3's `Utils::Regex` does: `.` matches a newline in a key, and `^` and `$` match at each of its lines.
 - `compile_operator` returns an error for a `@validateByteRange` entry ModSecurity v3 rejects (`256`, `1-`, `x`, `5-2`, an empty entry), as `ValidateByteRangeOperator::try_new` does; `new` skips it. A rule file with one still loads: the entry is reported at load, naming the rule and the entry, and skipped as before, where v3 fails the rule. An argument expanded from a macro with a rejected entry leaves the rule unmatched, as an `@rx` pattern that does not compile does. An entry v3 reads with text after its digits (`48-57abc`, ` 65 - 90`, `1-2-3`) is read as v3 reads it, as 48-57, 65-90 and 1-2; it was skipped, so a byte in such a range no longer makes the rule match.
+- `@verifyCC` finds a card number as ModSecurity v3 does. It parsed but never matched, so `!@verifyCC` matched every value. Its argument is a regular expression, searched from every offset of the value, and the first match whose digits pass the Luhn check is the match (`TX:0` with `capture`). The pattern is compiled as `@rx` compiles it; one the engine cannot compile (a look-behind) is reported at load and the rule never matches.
 
 ### Added
 

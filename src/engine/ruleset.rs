@@ -1264,12 +1264,13 @@ fn compile_operator_reporting(
     }
     match compile_operator(spec) {
         Ok(operator) => Ok((operator, spec.negated)),
-        Err(e) if spec.name == OperatorName::Rx => {
+        Err(e) if matches!(spec.name, OperatorName::Rx | OperatorName::VerifyCc) => {
             tracing::error!(
                 rule_id = %rule_id.as_deref().unwrap_or("(no id)"),
+                operator = ?spec.name,
                 pattern = %spec.argument,
                 error = %e,
-                "rule has an invalid @rx pattern and can never match; \
+                "rule has an invalid regular expression and can never match; \
                  the rest of the ruleset was loaded"
             );
             let never = compile_operator(&OperatorSpec {

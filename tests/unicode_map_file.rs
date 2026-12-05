@@ -120,3 +120,12 @@ fn a_directive_without_a_code_page_is_reported_and_skipped() {
     );
     assert!(matched(&engine, "%u2019").is_empty());
 }
+
+/// A code point the map leaves out is decoded as without a map, to its low
+/// byte (url_decode_uni.cc:83-98).
+#[test]
+fn a_code_point_the_map_leaves_out_keeps_its_low_byte() {
+    let (engine, _) = load(Some(MAP), "20127");
+    assert_eq!(matched(&engine, "%u4f41"), ["2"]);
+    assert_eq!(matched(&engine, "%u2042"), ["3"]);
+}

@@ -34,20 +34,43 @@ impl Transformation for HexEncode {
 /// URL encode transformation.
 pub struct UrlEncode;
 
-impl Transformation for UrlEncode {
-    fn transform<'a>(&self, input: &'a str) -> Cow<'a, str> {
-        use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
-        let encoded = utf8_percent_encode(input, NON_ALPHANUMERIC).to_string();
-        if encoded == input {
-            Cow::Borrowed(input)
-        } else {
-            Cow::Owned(encoded)
-        }
+impl UrlEncode {
+    /// The characters `url_enc` (`url_encode.cc`) copies.
+    fn is_literal(byte: u8) -> bool {
+        byte.is_ascii_alphanumeric() || byte == b'*'
     }
 
-    // `NON_ALPHANUMERIC` escapes everything but ASCII letters and digits.
+    /// As `url_enc`: a space is a `+`, and every other byte that is no
+    /// ASCII letter, digit or `*` is `%` and its two lower-case hexadecimal
+    /// digits. `None` for a value that holds nothing to encode.
+    fn encode(input: &[u8]) -> Option<String> {
+        if input.iter().copied().all(Self::is_literal) {
+            return None;
+        }
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        let mut encoded = String::with_capacity(input.len() + 16);
+        for &byte in input {
+            match byte {
+                b' ' => encoded.push('+'),
+                byte if Self::is_literal(byte) => encoded.push(char::from(byte)),
+                byte => {
+                    encoded.push('%');
+                    encoded.push(char::from(HEX[usize::from(byte >> 4)]));
+                    encoded.push(char::from(HEX[usize::from(byte & 0x0f)]));
+                }
+            }
+        }
+        Some(encoded)
+    }
+}
+
+impl Transformation for UrlEncode {
+    fn transform<'a>(&self, input: &'a str) -> Cow<'a, str> {
+        Self::encode(input.as_bytes()).map_or(Cow::Borrowed(input), Cow::Owned)
+    }
+
     fn leaves_unchanged(&self, input: &str) -> bool {
-        input.bytes().all(|b| b.is_ascii_alphanumeric())
+        input.bytes().all(Self::is_literal)
     }
 
     fn name(&self) -> &'static str {
@@ -103,6 +126,17 @@ mod tests {
     fn test_hex_encode() {
         let t = HexEncode;
         assert_eq!(t.transform("AB"), "4142");
+    }
+
+    #[test]
+    fn url_encode_writes_a_plus_for_a_space_and_lower_case_digits() {
+        let t = UrlEncode;
+        assert_eq!(t.transform("A z+*.,_-"), "A+z%2b*%2e%2c%5f%2d");
+        assert_eq!(t.transform("caf\u{e9}\0"), "caf%c3%a9%00");
+        for unchanged in ["", "Az09*"] {
+            assert!(t.leaves_unchanged(unchanged));
+            assert!(matches!(t.transform(unchanged), Cow::Borrowed(_)));
+        }
     }
 
     #[test]

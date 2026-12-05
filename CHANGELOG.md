@@ -37,6 +37,7 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 - A `capture` rule clears only the `TX:0`..`TX:9` slots the transaction holds instead of looking up all ten.
 - The variable resolver takes a rule's target filter by value, so target names and values are not copied again on each call.
+- `RESPONSE_HEADERS_NAMES` resolves to the response header names; it was parsed but matched nothing.
 
 ## [0.14.2] - 2026-12-03
 

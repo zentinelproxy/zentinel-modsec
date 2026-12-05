@@ -45,6 +45,10 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 - A count target is reported under its ModSecurity v3 name, the target without its `&` (`ARGS`, `TX:score`, `TX:regex(^score)`), rather than the engine's variant name (`&Args`, `&Tx`) in `MATCHED_VAR_NAME` and match data. `VariableName::seclang_name` and `VariableSpec::counted_name` expose these names.
 
+### Fixed
+
+- `t:urlDecodeUni` copies only the `%u` of an invalid or truncated `%uXXXX` escape and goes on decoding at the character after it, as v3 does. It copied up to four characters after the `%u` as they were, so a `+` or a valid escape among them stayed encoded.
+
 ## [0.14.2] - 2026-12-03
 
 CRS conformance: 5,060 of 5,184 runnable cases, unchanged.

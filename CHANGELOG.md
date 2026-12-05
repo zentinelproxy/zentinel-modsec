@@ -23,6 +23,9 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 ### Fixed
 
 - `t:sqlHexDecode` decodes `0X` as well as `0x` and copies an odd trailing hex digit and a `0x` before fewer than two digits, as v3 does: `0x00exec` is a NUL and `exec`. It dropped the odd digit and the `0x`, so `0x00exec` became a NUL and `xec`.
+### Changed
+
+- `SecRuleUpdateTargetByTag` appends or excludes targets of every rule carrying the tag, compared exactly, as in ModSecurity v3. It was skipped as an unknown directive, and no longer reaches `ParserHost::unknown_directive`. A replaced target, which v3 does not accept here, is reported and the directive skipped. These directives usually carry exclusions such as `!ARGS:password`, so a ruleset that already used them inspects less after upgrading.
 
 ## [0.15.0] - 2026-12-05
 

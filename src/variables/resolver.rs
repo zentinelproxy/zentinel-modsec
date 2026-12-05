@@ -69,6 +69,19 @@ fn scalar<'s>(
     visit(ResolvedName::scalar(name), value.into());
 }
 
+/// The local time in a `strftime` format, as ModSecurity's `TIME` variables
+/// give it: each reads the clock when a rule asks for it.
+fn clock(format: &str) -> String {
+    chrono::Local::now().format(format).to_string()
+}
+
+/// The time since the Unix epoch.
+pub(crate) fn since_epoch() -> std::time::Duration {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+}
+
 /// One `MULTIPART_*` flag: absent when the multipart processor did not run.
 fn multipart_flag<'s>(
     visit: &mut impl FnMut(ResolvedName<'s>, Cow<'s, str>),
@@ -439,6 +452,22 @@ impl<'a> VariableResolver<'a> {
                 multipart_flag(visit, request, "MULTIPART_UNMATCHED_BOUNDARY", |f| {
                     f.unmatched_boundary
                 })
+            }
+            // The clock, read when a rule asks for it, as ModSecurity does.
+            VariableName::Time => scalar(visit, "TIME", clock("%H:%M:%S")),
+            VariableName::TimeDay => scalar(visit, "TIME_DAY", clock("%d")),
+            VariableName::TimeHour => scalar(visit, "TIME_HOUR", clock("%H")),
+            VariableName::TimeMin => scalar(visit, "TIME_MIN", clock("%M")),
+            VariableName::TimeSec => scalar(visit, "TIME_SEC", clock("%S")),
+            VariableName::TimeWday => scalar(visit, "TIME_WDAY", clock("%u")),
+            VariableName::TimeMon => scalar(visit, "TIME_MON", clock("%-m")),
+            VariableName::TimeYear => scalar(visit, "TIME_YEAR", clock("%Y")),
+            VariableName::TimeEpoch => {
+                scalar(visit, "TIME_EPOCH", since_epoch().as_secs().to_string())
+            }
+            VariableName::Duration => {
+                let elapsed = since_epoch().saturating_sub(request.started);
+                scalar(visit, "DURATION", format!("{:.6}", elapsed.as_secs_f64()))
             }
             // Absent while empty, like the default arm.
             VariableName::UniqueId if !request.unique_id.is_empty() => {

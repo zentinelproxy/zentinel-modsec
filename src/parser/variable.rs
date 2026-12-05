@@ -432,7 +432,17 @@ impl VariableName {
             | VariableName::MultipartStrictError
             | VariableName::MultipartStrictCheck
             | VariableName::MultipartUnmatchedBoundary
-            | VariableName::ResponseHeadersNames => true,
+            | VariableName::ResponseHeadersNames
+            | VariableName::Time
+            | VariableName::TimeEpoch
+            | VariableName::TimeDay
+            | VariableName::TimeHour
+            | VariableName::TimeMin
+            | VariableName::TimeSec
+            | VariableName::TimeWday
+            | VariableName::TimeMon
+            | VariableName::TimeYear
+            | VariableName::Duration => true,
 
             VariableName::ResponseProtocol
             | VariableName::ResponseContentLength
@@ -445,19 +455,9 @@ impl VariableName {
             | VariableName::Resource
             | VariableName::User
             | VariableName::Geo
-            | VariableName::Time
-            | VariableName::TimeEpoch
-            | VariableName::TimeDay
-            | VariableName::TimeHour
-            | VariableName::TimeMin
-            | VariableName::TimeSec
-            | VariableName::TimeWday
-            | VariableName::TimeMon
-            | VariableName::TimeYear
             | VariableName::FilesTmpnames
             | VariableName::InboundAnomalyScore
             | VariableName::OutboundAnomalyScore
-            | VariableName::Duration
             | VariableName::WebserverErrorLog
             | VariableName::HighestSeverity
             | VariableName::StatusLine

@@ -50,6 +50,9 @@ pub struct RequestData {
     pub multipart: Option<super::MultipartFlags>,
     /// Identifier unique to this transaction. Backs `UNIQUE_ID`.
     pub unique_id: String,
+    /// When the transaction was created, as the time since the Unix epoch.
+    /// `DURATION` counts from here.
+    pub(crate) started: std::time::Duration,
     /// Name of the body processor that handled the request body
     /// (`MULTIPART`, `URLENCODED`, `JSON`, or empty when none ran). Backs
     /// `REQBODY_PROCESSOR`.

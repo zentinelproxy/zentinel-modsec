@@ -62,6 +62,7 @@ impl SharedComparison {
             || rule.is_chain
             || !rule.transformations.is_empty()
             || !rule.on_match.setvar_ops.is_empty()
+            || !rule.full_match_setvars.is_empty()
             || rule
                 .actions
                 .iter()

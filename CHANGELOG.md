@@ -9,9 +9,18 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 ## [Unreleased]
 
+Read **Changed** before upgrading: `SecRuleUpdateActionById`, which was
+ignored, now takes effect, and an update without a disruptive action turns off
+the blocking of the rule it names.
+
+### Changed
+
+- `SecRuleUpdateActionById` runs its actions with the rule it names, wherever it is written, as in ModSecurity v3. It was skipped as an unknown directive, and no longer reaches `ParserHost::unknown_directive`. Its transformations follow the rule's own; any other action replaces the rule's disruptive action, so an update with no disruptive action leaves the rule without one, as in v3: a tuning line such as `SecRuleUpdateActionById 949110 "nolog"` (or `status:403`, `msg:'...'`, `setvar:...`) did nothing before and now stops CRS's rule 949110 from blocking. Loading warns, naming the rule, when an update takes away a `deny`, `drop`, `redirect` or `block`, the rule's own or one inherited from `SecDefaultAction`, and when an update names an ID no rule has. The rule's own `msg`, `severity`, `logdata`, `status` and `log` win over the update's, tags are added, and `setvar` runs once the rule's chain has matched. `id`, `phase` and the other actions that configure a rule are ignored with a warning. v3 takes one ID, so `100-200` updates rule 100 only, with a warning; an ID or action list v3 rejects is skipped with a warning.
+
 ### Added
 
 - `MULTIPART_FILENAME_CHARSET` and `MULTIPART_FILENAME_LANGUAGE`, keyed by part name, from the charset and language of an RFC 2231 `filename*=charset'language'value`, as in ModSecurity v3. They are set only when the filename comes from `filename*`, the language only when not empty. Rules naming them no longer fail to load.
+- `CompiledRule::full_match_setvars` holds the `setvar` actions a `SecRuleUpdateActionById` adds to the rule; code that builds `CompiledRule` literals must set it, usually to `Vec::new()`. The parsed action types implement `PartialEq`.
 
 ## [0.16.0] - 2026-12-05
 

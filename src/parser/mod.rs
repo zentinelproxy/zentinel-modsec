@@ -263,6 +263,9 @@ impl Parser {
                     || Directive::Unknown(name.to_string()),
                     Directive::SecRuleUpdateTargetByMsg,
                 )),
+            "secruleupdateactionbyid" => Ok(self
+                .parse_update_action_by_id(lexer)
+                .unwrap_or_else(|| Directive::Unknown(name.to_string()))),
             "secrequestbodyaccess" => self.parse_boolean_directive(lexer, "SecRequestBodyAccess"),
             "secresponsebodyaccess" => self.parse_boolean_directive(lexer, "SecResponseBodyAccess"),
             "secrequestbodylimit" => self.parse_body_limit(lexer, Directive::SecRequestBodyLimit),
@@ -467,6 +470,81 @@ impl Parser {
             replaced,
             location: self.location.clone(),
         }))
+    }
+
+    /// Parse a SecRuleUpdateActionById directive: `SecRuleUpdateActionById ID
+    /// ACTIONS`.
+    ///
+    /// ModSecurity v3 reads the ID with `std::stod`
+    /// (`seclang-parser.yy:1541-1566`), which stops at the first character
+    /// that cannot continue the number, so `100-200` and `100:1` both name
+    /// rule 100 only. The same is done here,
+    /// with a warning. What v3 rejects (no number, no actions, an action it
+    /// does not know) is skipped with a warning, returning `None`.
+    fn parse_update_action_by_id(&mut self, lexer: &mut Lexer) -> Option<Directive> {
+        const DIRECTIVE: &str = "SecRuleUpdateActionById";
+        let selector = self
+            .peek_more_arguments(lexer)
+            .then(|| {
+                self.expect_argument(lexer, "SecRuleUpdateActionById id")
+                    .ok()
+            })
+            .flatten()
+            .unwrap_or_default();
+        let actions = self
+            .peek_more_arguments(lexer)
+            .then(|| {
+                self.expect_argument(lexer, "SecRuleUpdateActionById actions")
+                    .ok()
+            })
+            .flatten();
+        self.skip_to_end_of_line(lexer);
+
+        let digits = selector.trim_start();
+        let digits = &digits[..digits
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(digits.len())];
+        let Ok(id) = digits.parse::<u64>() else {
+            tracing::warn!(
+                directive = DIRECTIVE,
+                id = %selector,
+                location = %self.location,
+                "not a rule id; the directive was skipped"
+            );
+            return None;
+        };
+        if digits.len() != selector.trim().len() {
+            tracing::warn!(
+                directive = DIRECTIVE,
+                id = %selector,
+                location = %self.location,
+                "ModSecurity v3 takes a single rule id here and reads `{selector}` \
+                 as rule {id}; the update applies to rule {id} only"
+            );
+        }
+        let actions = match actions.as_deref().map(action::parse_actions) {
+            Some(Ok(actions)) if !actions.is_empty() => actions,
+            Some(Err(error)) => {
+                tracing::warn!(
+                    directive = DIRECTIVE,
+                    id,
+                    location = %self.location,
+                    %error,
+                    "invalid action list; the directive was skipped"
+                );
+                return None;
+            }
+            _ => {
+                tracing::warn!(
+                    directive = DIRECTIVE,
+                    id,
+                    location = %self.location,
+                    "no actions given; the directive was skipped"
+                );
+                return None;
+            }
+        };
+        Some(Directive::SecRuleUpdateActionById { id, actions })
     }
 
     /// Parse a SecRuleUpdateTargetByTag or SecRuleUpdateTargetByMsg directive.

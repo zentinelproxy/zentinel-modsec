@@ -23,6 +23,8 @@ pub(in crate::engine) struct InitialState {
     /// How many rules of phase 1 this stands for.
     rules: usize,
     tx: Arc<HashMapCollection>,
+    /// The capture slots `tx` holds, a bit for each.
+    capture_slots: u16,
     matched_rules: Vec<RuleAt>,
     matched_vars: Vec<(String, String)>,
     messages: Vec<MessageRecord>,
@@ -74,9 +76,11 @@ impl InitialState {
         if count == 0 {
             return None;
         }
+        let (tx, capture_slots) = scratch.tx.into_shared();
         Some(Self {
             rules: count,
-            tx: scratch.tx.into_shared(),
+            tx,
+            capture_slots,
             matched_rules: scratch.matched_rules.into_pending(),
             matched_vars: scratch.matched_vars,
             messages: scratch.messages.into_pending(),
@@ -98,7 +102,7 @@ impl InitialState {
         transaction: &mut Transaction,
         open_record: &mut Option<OpenRecord>,
     ) -> usize {
-        transaction.tx.share(&self.tx);
+        transaction.tx.share(&self.tx, self.capture_slots);
         transaction.matched_rules.restore(&self.matched_rules);
         transaction.matched_vars.clone_from(&self.matched_vars);
         transaction.messages.restore(&self.messages);

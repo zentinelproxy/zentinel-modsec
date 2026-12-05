@@ -14,6 +14,10 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 - Accept request and response header bytes through the transaction API, retaining invalid UTF-8 for byte-aware operators.
 - Expose transaction-local audit mode and audit-part changes to embedding applications that write audit logs.
 
+### Fixed
+
+- Load a `@pmFromFile` or `@pmf` phrase file that holds no phrase; its rule matches nothing, as in ModSecurity v3.
+
 ## [0.14.2] - 2026-12-03
 
 CRS conformance: 5,060 of 5,184 runnable cases, unchanged.

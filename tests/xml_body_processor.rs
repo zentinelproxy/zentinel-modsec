@@ -299,6 +299,33 @@ fn mismatched_tags_set_reqbody_error() {
 }
 
 #[test]
+fn a_malformed_attribute_sets_reqbody_error() {
+    // libxml2, which reads the body for ModSecurity, rejects each of these.
+    for body in [
+        &b"<a x=1>t</a>"[..],
+        b"<a x=name>t</a>",
+        br#"<a x=\"1\">t</a>"#,
+        b"<a x>t</a>",
+        br#"<a x="1" x="2">t</a>"#,
+        br#"<a x="1>t</a>"#,
+        br#"<a><b y='1' z=2>t</b></a>"#,
+    ] {
+        assert!(
+            run(BODY_ERROR_RULE, "application/xml", body),
+            "{}",
+            String::from_utf8_lossy(body)
+        );
+    }
+    for body in [&br#"<a x="1">t</a>"#[..], br#"<a x = '1' y="">t</a>"#] {
+        assert!(
+            !run(BODY_ERROR_RULE, "application/xml", body),
+            "{}",
+            String::from_utf8_lossy(body)
+        );
+    }
+}
+
+#[test]
 fn truncated_markup_sets_reqbody_error() {
     assert!(run(BODY_ERROR_RULE, "application/xml", b"<a><b>text"));
 }

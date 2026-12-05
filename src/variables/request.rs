@@ -357,6 +357,15 @@ impl RequestData {
             };
         }
 
+        // The body is not well-formed XML, which libxml2 would not read.
+        macro_rules! parse_error {
+            ($error:expr) => {{
+                let msg = format!("XML parsing error: {}", $error);
+                self.body_error = Some(msg.clone());
+                return Err(msg);
+            }};
+        }
+
         loop {
             match reader.read_event_into(&mut buf) {
                 Ok(Event::Start(e)) => {
@@ -371,7 +380,15 @@ impl RequestData {
                     path.push(decode_name(e.name().as_ref()));
                     text.push(String::new());
 
-                    for attr in e.attributes().flatten() {
+                    // An attribute that is not well-formed (a value without
+                    // quotes, no value, a repeated name) makes a document
+                    // libxml2 does not read, so it is a body error rather
+                    // than an attribute to skip.
+                    for attr in e.attributes() {
+                        let attr = match attr {
+                            Ok(attr) => attr,
+                            Err(error) => parse_error!(error),
+                        };
                         let attr_name = decode_name(attr.key.as_ref());
                         // A namespace declaration (`xmlns`, `xmlns:p`) is
                         // document structure, not data (Namespaces in XML
@@ -436,11 +453,7 @@ impl RequestData {
                 }
                 Ok(Event::Eof) => break,
                 Ok(_) => {}
-                Err(e) => {
-                    let msg = format!("XML parsing error: {e}");
-                    self.body_error = Some(msg.clone());
-                    return Err(msg);
-                }
+                Err(e) => parse_error!(e),
             }
             buf.clear();
         }

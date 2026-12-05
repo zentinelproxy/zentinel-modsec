@@ -437,10 +437,10 @@ impl VariableName {
             | VariableName::MultipartMissingSemicolon
             | VariableName::MultipartStrictError
             | VariableName::MultipartStrictCheck
-            | VariableName::MultipartUnmatchedBoundary => true,
+            | VariableName::MultipartUnmatchedBoundary
+            | VariableName::ResponseHeadersNames => true,
 
             VariableName::ResponseProtocol
-            | VariableName::ResponseHeadersNames
             | VariableName::ResponseContentLength
             | VariableName::RemoteHost
             | VariableName::RemoteUser

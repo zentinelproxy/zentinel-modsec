@@ -85,3 +85,20 @@ fn ipmatchf_denies_address_from_file() {
     assert!(msc.is_ok(), "@ipMatchF must load its file: {:?}", msc.err());
     assert!(denied_by(&rules, "/", Some("203.0.113.7")));
 }
+
+#[test]
+fn a_phrase_file_without_phrases_loads_and_matches_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("phrases.txt");
+    std::fs::write(&path, "# filled at deployment\n\n").unwrap();
+    let p = path.to_string_lossy();
+    for op in ["@pmFromFile", "@pmf"] {
+        let rules = format!(
+            "SecRuleEngine On\nSecRule ARGS|REQUEST_URI \"{op} {p}\" \"id:1,phase:2,deny\""
+        );
+        assert!(!denied_by(&rules, "/?q=x&r=%23+filled", None), "{op}");
+        // Negated, the rule matches every value.
+        let negated = rules.replace(&format!("\"{op}"), &format!("\"!{op}"));
+        assert!(denied_by(&negated, "/?q=x", None), "!{op}");
+    }
+}

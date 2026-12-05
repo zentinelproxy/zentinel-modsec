@@ -119,6 +119,20 @@ SecAction "id:4,phase:1,pass,tag:amber"
 }
 
 #[test]
+fn a_denying_chain_whose_link_carries_a_removed_tag_still_denies() {
+    // The tag is checked on the starter alone, so the link stays in its
+    // chain and the chain denies; rule 3 must not be taken for the link.
+    let rules = r#"
+SecRuleEngine On
+SecAction "id:1,phase:1,pass,nolog,ctl:ruleRemoveByTag=amber"
+SecRule REQUEST_URI "@contains /" "id:2,phase:1,deny,chain"
+    SecRule REQUEST_METHOD "@streq GET" "tag:amber"
+SecRule REQUEST_METHOD "@streq POST" "id:3,phase:1,pass"
+"#;
+    assert!(blocked(rules, "/"));
+}
+
+#[test]
 fn remove_by_tag_is_per_transaction() {
     // The removal must not leak into the next transaction on the same engine.
     let msc = engine(

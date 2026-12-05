@@ -92,6 +92,13 @@ fn redirect_answers_a_redirect_status_the_rule_names() {
     }
 }
 
+#[test]
+fn drop_without_a_status_answers_444() {
+    let rules = "SecRuleEngine On\n\
+        SecAction \"id:1,phase:1,drop\"\n";
+    assert_eq!(denied_with(rules), 444);
+}
+
 /// ModSecurity v3 keeps any status but 200 for a `drop`
 /// (src/actions/disruptive/drop.cc:40-41).
 #[test]

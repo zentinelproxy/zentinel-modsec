@@ -3,7 +3,7 @@
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use tracing::info;
-use zentinel_modsec::{ModSecurity, Result};
+use zentinel_modsec::{Intervention, ModSecurity, Result};
 
 #[derive(Parser)]
 #[command(name = "zentinel-modsec")]
@@ -120,29 +120,21 @@ fn test_request(
 
     // Check for intervention after phase 1
     if let Some(intervention) = tx.intervention() {
-        println!("BLOCKED (Phase 1)");
-        println!("  Status: {}", intervention.status);
-        println!("  Rules: {:?}", intervention.rule_ids);
-        if let Some(ref log) = intervention.log {
-            println!("  Message: {}", log);
-        }
+        print_blocked(1, intervention);
         return Ok(());
     }
 
-    // Process request body if provided
+    // Phase 2 runs for a request without a body too, as a ModSecurity v3
+    // connector calls processRequestBody for every request: its rules also
+    // read the method, the query string and the headers.
     if let Some(body_data) = body {
         tx.append_request_body(body_data.as_bytes())?;
-        tx.process_request_body()?;
+    }
+    tx.process_request_body()?;
 
-        if let Some(intervention) = tx.intervention() {
-            println!("BLOCKED (Phase 2)");
-            println!("  Status: {}", intervention.status);
-            println!("  Rules: {:?}", intervention.rule_ids);
-            if let Some(ref log) = intervention.log {
-                println!("  Message: {}", log);
-            }
-            return Ok(());
-        }
+    if let Some(intervention) = tx.intervention() {
+        print_blocked(2, intervention);
+        return Ok(());
     }
 
     println!("ALLOWED");
@@ -150,6 +142,15 @@ fn test_request(
     println!("  Anomaly score: {}", tx.anomaly_score());
 
     Ok(())
+}
+
+fn print_blocked(phase: u8, intervention: &Intervention) {
+    println!("BLOCKED (Phase {phase})");
+    println!("  Status: {}", intervention.status);
+    println!("  Rules: {:?}", intervention.rule_ids);
+    if let Some(ref log) = intervention.log {
+        println!("  Message: {}", log);
+    }
 }
 
 fn dump_rules(path: &PathBuf) -> Result<()> {

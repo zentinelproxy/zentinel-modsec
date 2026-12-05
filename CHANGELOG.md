@@ -14,6 +14,10 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 - Accept request and response header bytes through the transaction API, retaining invalid UTF-8 for byte-aware operators.
 - Expose transaction-local audit mode and audit-part changes to embedding applications that write audit logs.
 
+### Fixed
+
+- `zentinel-modsec test` runs phase 2 for a request without `--body`, so a phase 2 rule over the method, query string or headers is no longer reported as allowed.
+
 ## [0.14.2] - 2026-12-03
 
 CRS conformance: 5,060 of 5,184 runnable cases, unchanged.

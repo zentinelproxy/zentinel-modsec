@@ -32,6 +32,9 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 - Load a `@pmFromFile` or `@pmf` phrase file that holds no phrase; its rule matches nothing, as in ModSecurity v3.
 - Load a `@pmFromFile` or `@pmf` phrase file that holds no phrase; its rule matches nothing, as in ModSecurity v3, and a warning at load names the file.
 - `@containsWord` matches only where no ASCII letter adjoins the word, as in ModSecurity v3; it was `@contains`, so `report` matched `reports`.
+### Performance
+
+- A `capture` rule clears only the `TX:0`..`TX:9` slots the transaction holds instead of looking up all ten.
 
 ## [0.14.2] - 2026-12-03
 

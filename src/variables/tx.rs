@@ -26,6 +26,22 @@ pub struct TxCollection {
     /// their positions. A transaction changes few of them.
     changes: Vec<(usize, Change)>,
     data: HashMapCollection,
+    /// Which of the capture slots `0`..`9` may be held, a bit for each: set
+    /// where a variable is stored under such a key, cleared where it is
+    /// deleted, and taken over with the shared variables.
+    capture_slots: u16,
+}
+
+/// The keys of the capture slots `TX:0`..`TX:9`.
+pub(crate) const CAPTURE_KEYS: [&str; 10] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
+
+/// The bit of the capture slot a lowercased key names, if it names one.
+#[inline]
+fn capture_slot(key: &str) -> u16 {
+    match key.as_bytes() {
+        [digit @ b'0'..=b'9'] => 1 << (digit - b'0'),
+        _ => 0,
+    }
 }
 
 /// What a transaction did to a variable it shares.
@@ -58,19 +74,33 @@ impl TxCollection {
         self.shared = None;
         self.changes.clear();
         self.data.clear();
+        self.capture_slots = 0;
     }
 
     /// The variables of this collection, which shares none, for other
-    /// collections to share.
-    pub(crate) fn into_shared(self) -> Arc<HashMapCollection> {
+    /// collections to share, and the capture slots among them.
+    pub(crate) fn into_shared(self) -> (Arc<HashMapCollection>, u16) {
         debug_assert!(self.shared.is_none());
-        Arc::new(self.data)
+        (Arc::new(self.data), self.capture_slots)
     }
 
-    /// Start this collection, which is empty, from `shared`.
-    pub(crate) fn share(&mut self, shared: &Arc<HashMapCollection>) {
+    /// Start this collection, which is empty, from `shared`, which holds
+    /// the capture slots `capture_slots`.
+    pub(crate) fn share(&mut self, shared: &Arc<HashMapCollection>, capture_slots: u16) {
         debug_assert!(self.shared.is_none() && self.data.keys() == 0);
         self.shared = Some(Arc::clone(shared));
+        self.capture_slots = capture_slots;
+    }
+
+    /// Delete the capture slots `0`..`9`. Hardly any of the ten is ever
+    /// held, so only those that may be are looked up.
+    pub(crate) fn delete_captures(&mut self) {
+        let mut held = self.capture_slots;
+        while held != 0 {
+            let slot = held.trailing_zeros() as usize;
+            held &= held - 1;
+            self.delete(CAPTURE_KEYS[slot]);
+        }
     }
 
     pub(crate) fn uses_default(&self, defaults: &HashMapCollection, position: usize) -> bool {
@@ -206,6 +236,7 @@ impl TxCollection {
 
     /// Set the lowercased `key`.
     fn set_lowered(&mut self, key: Cow<'_, str>, value: String) {
+        self.capture_slots |= capture_slot(&key);
         if let Some(position) = self.shared_position(&key) {
             if !matches!(self.changed(position), Some(Change::Deleted)) {
                 self.change(position, Change::Set([value]));
@@ -260,6 +291,7 @@ impl MutableCollection for TxCollection {
 
     fn delete(&mut self, key: &str) {
         let key = normalize(key);
+        self.capture_slots &= !capture_slot(&key);
         if let Some(position) = self.shared_position(&key) {
             self.change(position, Change::Deleted);
         }
@@ -330,6 +362,32 @@ mod tests {
         )
     }
 
+    #[test]
+    fn only_the_capture_slots_that_are_held_are_deleted() {
+        let mut prepared = TxCollection::new();
+        prepared.set("1".into(), "shared".into());
+        prepared.set("10".into(), "no slot".into());
+        let (variables, capture_slots) = prepared.into_shared();
+        let mut tx = TxCollection::new();
+        tx.share(&variables, capture_slots);
+        tx.set("0".into(), "own".into());
+        tx.set("9".into(), "nine".into());
+        tx.increment("3", 2);
+        tx.delete("3");
+        assert_eq!(tx.capture_slots, 0b10_0000_0011);
+        tx.delete_captures();
+        assert_eq!(tx.capture_slots, 0);
+        assert_eq!(tx.all(), [("10", "no slot")]);
+        // A slot set again is found again.
+        tx.set("1".into(), "again".into());
+        tx.delete_captures();
+        assert_eq!(tx.all(), [("10", "no slot")]);
+        // Nothing is held after a clear.
+        tx.set("2".into(), "two".into());
+        tx.clear();
+        assert_eq!(tx.capture_slots, 0);
+    }
+
     /// A collection that shares `a`, `b` and `c`, and one that holds them itself.
     fn shared_and_own() -> (TxCollection, TxCollection) {
         let mut own = TxCollection::new();
@@ -337,7 +395,8 @@ mod tests {
             own.set(key.to_string(), value.to_string());
         }
         let mut shared = TxCollection::new();
-        shared.share(&own.clone().into_shared());
+        let (variables, capture_slots) = own.clone().into_shared();
+        shared.share(&variables, capture_slots);
         (shared, own)
     }
 

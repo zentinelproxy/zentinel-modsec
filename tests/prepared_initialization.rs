@@ -628,6 +628,35 @@ SecAction "id:3,phase:2,pass,nolog,setvar:'tx.a=+10'"
 }
 
 #[test]
+fn a_capture_clears_the_slots_the_leading_rules_left_and_later_ones_keep_its_own() {
+    // The leading rules leave `TX:0`..`TX:3` from a capture and `TX:5` from a
+    // `setvar`; a capture of the request then clears every slot it does not
+    // fill, and a rule that does not match leaves the slots as they are.
+    let seen = run(r#"
+SecRuleEngine On
+SecAction "id:1,phase:1,pass,nolog,setvar:'tx.list=abc'"
+SecRule TX:list "@rx ^(a)(b)(c)$" "id:2,phase:1,pass,nolog,capture"
+SecAction "id:3,phase:1,pass,nolog,setvar:'tx.5=five'"
+SecRule ARGS:item "@rx ^(\d)$" "id:4,phase:1,pass,nolog,capture,setvar:'tx.p1=%{tx.0}|%{tx.1}|%{tx.2}|%{tx.3}|%{tx.5}'"
+SecRule ARGS:q "@rx ^(x)$" "id:5,phase:2,pass,nolog,capture"
+SecRule REQUEST_METHOD "@streq GET" "id:6,phase:2,pass,nolog,setvar:'tx.p2=%{tx.0}|%{tx.1}'"
+SecRule ARGS:q "@rx ^(t)(e)a$" "id:7,phase:2,pass,nolog,capture"
+"#);
+    assert_eq!(seen.matched_rules, ids(&["1", "2", "3", "4", "6", "7"]));
+    assert_eq!(
+        seen.tx,
+        pairs(&[
+            ("list", "abc"),
+            ("p1", "7|7|||"),
+            ("p2", "7|7"),
+            ("0", "tea"),
+            ("1", "t"),
+            ("2", "e"),
+        ])
+    );
+}
+
+#[test]
 fn every_transaction_of_one_ruleset_starts_from_the_same_state() {
     let rules = r#"
 SecRuleEngine On

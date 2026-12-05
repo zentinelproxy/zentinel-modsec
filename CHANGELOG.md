@@ -13,9 +13,10 @@ CRS conformance: 5,063 of 5,184 runnable cases, up from 5,060. Read **Changed**
 before upgrading: `SecRuleUpdateActionById`, which was ignored, now takes
 effect, and an update without a disruptive action turns off the blocking of the
 rule it names; `^` and `$` in `@rx` and in regex key selections now match at
-every line of a value, not only at its ends; `SecUnicodeMapFile` now takes
-effect, and a configuration whose `SecUnicodeMapFile` v3 refuses no longer
-loads.
+every line of a value, not only at its ends; without `SecUnicodeMapFile`,
+`t:urlDecodeUni` now decodes `%uXXXX` to its low byte, so `%u2019` is no longer
+an apostrophe, and a configuration whose `SecUnicodeMapFile` v3 refuses no
+longer loads.
 
 ### Changed
 
@@ -23,6 +24,7 @@ loads.
 - `@rx` matches with PCRE's MULTILINE flag, as ModSecurity v3 compiles it: `^` and `$` match at the start and end of every line of a value, not only of the whole value. `@rx ^foo` now matches `bar\nfoo`. `\A` and `\z` still anchor to the whole value, and, as in PCRE, `^` does not match after a line feed that ends the value.
 - Regular-expression key selections (`ARGS:/.../`, `TX:/.../`, `!ARGS:/.../`) match with DOTALL and MULTILINE, as v3's `Utils::Regex` does: `.` matches a newline in a key, and `^` and `$` match at each of its lines.
 - `SecUnicodeMapFile <file> <code page>` loads the code page's section of a unicode map such as ModSecurity's `unicode.mapping`, and `t:urlDecodeUni` writes the byte it maps a `%uXXXX` to, as in v3: with `modsecurity.conf-recommended`'s code page 20127, `%u2019` is `'`. The file is found as a `@pmFromFile` file is, through `ParserHost::data_file`, and the map applies to every rule, wherever the directive is. A directive without a numeric code page, or naming a file that is missing, unreadable or empty, is a load error, as in v3; such a configuration loaded while the directive was skipped. A code page the file has no section for is reported, and only the full stops of RFC 3490 are mapped. The directive no longer reaches `ParserHost::unknown_directive`, and `Directive` has a `SecUnicodeMapFile` variant, which a downstream `match` on `Directive` without a wildcard arm must handle. The CRS conformance harness loads the map as the ModSecurity images the corpus runs against do (941100 tests 8 and 9, 942100 test 17).
+- Without `SecUnicodeMapFile`, `t:urlDecodeUni` decodes `%uXXXX` to its low byte, as v3 does, so `%u2019` is no longer an apostrophe and CRS 942100 test 16 no longer matches. Ship ModSecurity's `unicode.mapping` and set `SecUnicodeMapFile unicode.mapping 20127`, as `modsecurity.conf-recommended` does, to keep matching it. A code point the map leaves out decodes to its low byte too, as in `t:jsDecode` and `t:cssDecode`: `%u4f60` is `` ` ``; a fullwidth form of ASCII still decodes to the ASCII character. It wrote the UTF-8 of the character, and left an escape that names no character (`%ud800`) as it was.
 
 ### Added
 

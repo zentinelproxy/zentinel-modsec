@@ -9,6 +9,12 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-05
+
+CRS conformance: 5,060 of 5,184 runnable cases, unchanged. Read **Changed** before
+upgrading: `t:md5` and `t:sha1` now give raw digests, and target updates by
+tag and message now take effect.
+
 ### Changed
 
 - `t:md5` and `t:sha1` give the raw digest, as in ModSecurity v3, rather than its lowercase hex; CRS's `t:sha1,t:hexEncode` now yields the hex of the digest instead of the hex of the hex. A rule that compares the output of `t:md5` or `t:sha1` with a hex string needs `t:hexEncode` after it. `t:sha256`, which v3 does not have, still gives hex.

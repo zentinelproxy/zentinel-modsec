@@ -17,7 +17,9 @@ use super::phase::Phase;
 use super::plan::{RulePlan, TargetPlan, Widths};
 use super::ruleset::{CompiledRule, CompiledRuleset, RuleEngineMode};
 use super::scoring::ANOMALY_SCORE;
-use crate::actions::{DisruptiveOutcome, FlowOutcome, SetVarOp as RuleSetVar, SetVarOperation};
+use crate::actions::{
+    named_status, DisruptiveOutcome, FlowOutcome, SetVarOp as RuleSetVar, SetVarOperation,
+};
 use crate::error::Result;
 use crate::operators::{compile_operator, Operator};
 use crate::parser::{Action, ControlAction, DataAction, OperatorSpec, VariableName};
@@ -993,6 +995,13 @@ impl Transaction {
                             if should_block {
                                 let mut intervention =
                                     Intervention::redirect(url.clone(), phase, rule.id.clone());
+                                // ModSecurity v3 keeps a redirect status the
+                                // rule names (actions/disruptive/redirect.cc).
+                                if let Some(status) = named_status(&acting_rule.actions)
+                                    .filter(|status| (301..=307).contains(status))
+                                {
+                                    intervention.status = status;
+                                }
                                 intervention.add_metadata(metadata());
                                 self.intervention = Some(intervention);
                                 return Ok(());
@@ -1001,6 +1010,13 @@ impl Transaction {
                         DisruptiveOutcome::Drop => {
                             if should_block {
                                 let mut intervention = Intervention::drop(phase, rule.id.clone());
+                                // ModSecurity v3 keeps any status the rule
+                                // names but 200 (actions/disruptive/drop.cc).
+                                if let Some(status) = named_status(&acting_rule.actions)
+                                    .filter(|&status| status != 200)
+                                {
+                                    intervention.status = status;
+                                }
                                 intervention.add_metadata(metadata());
                                 self.intervention = Some(intervention);
                                 return Ok(());

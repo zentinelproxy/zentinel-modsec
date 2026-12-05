@@ -333,6 +333,20 @@ impl<'a> VariableResolver<'a> {
                 selection,
                 false,
             ),
+            VariableName::MultipartName => visit_collection(
+                visit,
+                &request.multipart_names,
+                "MULTIPART_NAME",
+                selection,
+                false,
+            ),
+            VariableName::MultipartFilename => visit_collection(
+                visit,
+                &request.multipart_filenames,
+                "MULTIPART_FILENAME",
+                selection,
+                false,
+            ),
             VariableName::Files => {
                 visit_collection(visit, &request.files, "FILES", selection, false)
             }
@@ -399,6 +413,11 @@ impl<'a> VariableResolver<'a> {
             VariableName::MultipartMissingSemicolon => {
                 multipart_flag(visit, request, "MULTIPART_MISSING_SEMICOLON", |f| {
                     f.missing_semicolon.into()
+                })
+            }
+            VariableName::MultipartDuplicatePartHeader => {
+                multipart_flag(visit, request, "MULTIPART_DUPLICATE_PART_HEADER", |f| {
+                    f.duplicate_part_header.into()
                 })
             }
             VariableName::MultipartInvalidQuoting => {

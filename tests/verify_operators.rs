@@ -1,9 +1,11 @@
-//! `@verifyCC` finds a number as ModSecurity v3 does: its argument is a
-//! regular expression that finds candidates, and the first candidate that
-//! passes the operator's check is the match. With `capture` it is `TX:0`.
+//! `@verifyCC` and `@verifySSN` find a number as ModSecurity v3 does: the
+//! argument is a regular expression that finds candidates, and the first
+//! candidate that passes the operator's check is the match. With `capture`
+//! it is `TX:0`.
 
 mod common;
 
+use zentinel_modsec::operators::{Operator, VerifySsnOperator};
 use zentinel_modsec::ModSecurity;
 
 /// Whether `@<operator> <pattern>` matches the argument `a=<value>`, and
@@ -127,8 +129,162 @@ fn a_negated_verify_cc_matches_a_value_without_a_card() {
     }
 }
 
+// @verifySSN (src/operators/verify_ssn.cc): the pattern is searched in each
+// suffix of the value in turn, and every group of every match is a
+// candidate, the last first. A candidate passes with nine digits that are
+// not all one digit or one run, an area other than 000, 666 and 740 to 999,
+// a group other than 00 and a serial other than 0000.
+
+fn verify_ssn(pattern: &str, value: &str) -> (bool, Option<String>) {
+    run("verifySSN", pattern, value)
+}
+
+const SSN: &str = r"\d{3}[- ]?\d{2}[- ]?\d{4}";
+
+#[test]
+fn a_valid_ssn_matches_with_or_without_separators() {
+    for ssn in [
+        "536-22-8726",
+        "536228726",
+        "536%2022%208726",
+        "219-09-9999",
+        "078-05-1120",
+        "001-01-0001",
+        "665-99-9999",
+        "739-01-0001",
+    ] {
+        assert_eq!(
+            verify_ssn(SSN, ssn),
+            (true, Some(ssn.replace("%20", " "))),
+            "{ssn}"
+        );
+    }
+}
+
+#[test]
+fn an_ssn_v3_rules_out_does_not_match() {
+    for ssn in [
+        "000-12-3456", // area 000
+        "666-12-3456", // area 666
+        "740-12-3456", // area 740 and above
+        "900-12-3456",
+        "536-00-8726", // group 00
+        "536-22-0000", // serial 0000
+        "123-45-6789", // one ascending run
+        "111-11-1111", // one digit
+        "53-622-8726", // not the pattern
+        "",
+    ] {
+        assert_eq!(verify_ssn(SSN, ssn), (false, None), "{ssn}");
+    }
+}
+
+#[test]
+fn an_ssn_candidate_needs_exactly_nine_digits() {
+    // From offset 0 the pattern takes ten digits, which fail; from offset 1
+    // it takes nine, which pass.
+    assert_eq!(
+        verify_ssn(r"\d{9,10}", "5362287261"),
+        (true, Some("362287261".into()))
+    );
+    assert_eq!(verify_ssn(r"\d{10}", "5362287261"), (false, None));
+}
+
+#[test]
+fn the_last_ssn_match_is_checked_first() {
+    assert_eq!(
+        verify_ssn(SSN, "536-22-8726%20and%20219-09-9999"),
+        (true, Some("219-09-9999".to_owned()))
+    );
+}
+
+#[test]
+fn a_capture_group_is_a_candidate_before_its_match() {
+    assert_eq!(
+        verify_ssn(r"\D(\d{3}-\d{2}-\d{4})\D", "ssn:536-22-8726;"),
+        (true, Some("536-22-8726".to_owned()))
+    );
+}
+
+#[test]
+fn caret_anchors_at_the_start_of_each_suffix() {
+    // v3 searches the substring from each offset as a value of its own
+    assert_eq!(
+        verify_ssn(r"^\d{9}", "id536228726"),
+        (true, Some("536228726".to_owned()))
+    );
+}
+
+/// Whether `operator` finds nothing in `value` within `limit`. The search
+/// runs on its own thread, so a slow one fails the test at the limit.
+fn finds_nothing_within(
+    operator: impl Operator + 'static,
+    value: String,
+    limit: std::time::Duration,
+) -> bool {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || sender.send(operator.execute(&value).matched));
+    !receiver
+        .recv_timeout(limit)
+        .unwrap_or_else(|_| panic!("no result within {limit:?}"))
+}
+
+/// One megabyte of `text` repeated
+fn megabyte_of(text: &str) -> String {
+    text.repeat((1 << 20) / text.len())
+}
+
+/// `pattern`, between word boundaries, and at the start of each suffix:
+/// the usual ways to write it
+fn with_assertions_that_read_back(pattern: &str) -> [String; 3] {
+    [
+        pattern.to_owned(),
+        format!(r"\b{pattern}\b"),
+        format!("^{pattern}"),
+    ]
+}
+
+/// Values of a megabyte where v3's loop would search every suffix to its
+/// end: no digit, digits only, and lines whose candidates all fail.
+fn large_values_without_a_number() -> [String; 3] {
+    [
+        megabyte_of("lorem ipsum dolor sit amet, "),
+        megabyte_of("1"),
+        megabyte_of("ref 000-12-3456, card 1111111111111111, cpf 111.111.111-11;\n"),
+    ]
+}
+
+#[test]
+fn a_large_value_is_searched_for_an_ssn_in_reasonable_time() {
+    for pattern in with_assertions_that_read_back(SSN) {
+        for value in large_values_without_a_number() {
+            let operator = VerifySsnOperator::new(&pattern).unwrap();
+            assert!(finds_nothing_within(operator, value, LIMIT), "{pattern}");
+        }
+    }
+}
+
+/// Far above the time these searches take, and far below the hours a
+/// search of each suffix to its end takes for a megabyte
+const LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
+
+#[test]
+fn a_negated_verify_ssn_matches_a_value_without_an_ssn() {
+    let rules = "SecRuleEngine DetectionOnly\n\
+                 SecRule ARGS:a \"!@verifySSN \\d{3}-\\d{2}-\\d{4}\" \"id:2,phase:2,pass,t:none\"\n";
+    let modsec = ModSecurity::from_string(rules).unwrap();
+    for (value, expected) in [("536-22-8726", false), ("666-22-8726", true)] {
+        let mut tx = modsec.new_transaction();
+        tx.process_uri(&format!("/?a={value}"), "GET", "HTTP/1.1")
+            .unwrap();
+        tx.process_request_headers().unwrap();
+        tx.process_request_body().unwrap();
+        assert_eq!(!tx.matched_rules().is_empty(), expected, "{value}");
+    }
+}
+
 /// The operators this file covers
-const OPERATORS: &[&str] = &["verifyCC"];
+const OPERATORS: &[&str] = &["verifyCC", "verifySSN"];
 
 #[test]
 fn a_pattern_the_engine_cannot_compile_is_reported_and_never_matches() {

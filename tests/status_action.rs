@@ -78,3 +78,28 @@ fn a_status_on_a_passing_rule_denies_nothing() {
         SecRule ARGS:b \"@streq y\" \"id:2,phase:2,deny\"\n";
     assert_eq!(denied_with(rules), 403);
 }
+
+/// ModSecurity v3 keeps a status from 301 to 307 for a `redirect` and
+/// answers 302 otherwise (src/actions/disruptive/redirect.cc:41-43).
+#[test]
+fn redirect_answers_a_redirect_status_the_rule_names() {
+    for (status, expected) in [("301", 301), ("307", 307), ("308", 302), ("418", 302)] {
+        let rules = format!(
+            "SecRuleEngine On\n\
+            SecAction \"id:1,phase:1,redirect:https://example.com/,status:{status}\"\n"
+        );
+        assert_eq!(denied_with(&rules), expected, "status:{status}");
+    }
+}
+
+/// ModSecurity v3 keeps any status but 200 for a `drop`
+/// (src/actions/disruptive/drop.cc:40-41).
+#[test]
+fn drop_answers_the_status_the_rule_names() {
+    let rules = "SecRuleEngine On\n\
+        SecAction \"id:1,phase:1,drop,status:503\"\n";
+    assert_eq!(denied_with(rules), 503);
+    let rules = "SecRuleEngine On\n\
+        SecAction \"id:1,phase:1,status:418,drop\"\n";
+    assert_eq!(denied_with(rules), 418);
+}

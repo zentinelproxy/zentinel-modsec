@@ -48,7 +48,8 @@ become `CompiledRule`s grouped by phase, in declaration order:
 
 - `SecRuleRemoveById`, `SecRuleRemoveByTag` and `SecRuleRemoveByMsg` are
   resolved against the whole ruleset wherever they appear; removed rules are
-  never compiled. `SecRuleUpdateTargetById` is applied after every rule exists.
+  never compiled. `SecRuleUpdateTargetById` and `SecRuleUpdateTargetByTag`
+  are applied after every rule exists.
 - A chain is a run of rules: each link points at the next (`chain_next`) and
   inherits the starter's phase.
 - `SecMarker` positions are recorded in every phase for `skipAfter`.

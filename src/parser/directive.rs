@@ -25,6 +25,9 @@ pub enum Directive {
     SecRuleRemoveByMsg(String),
     /// SecRuleUpdateTargetById directive - update rule targets (CRS exclusions).
     SecRuleUpdateTargetById(UpdateTargetById),
+    /// SecRuleUpdateTargetByTag directive - update the targets of the rules
+    /// carrying this exact tag.
+    SecRuleUpdateTargetByTag(UpdateTargetByMetadata),
     /// SecRuleUpdateActionById directive - update rule actions.
     SecRuleUpdateActionById {
         /// ID of the rule whose actions are being amended.
@@ -93,6 +96,23 @@ pub struct UpdateTargetById {
     pub exclusions: Vec<String>,
     /// Optional target to replace (third directive argument).
     pub replaced: Option<String>,
+    /// Source location for diagnostics.
+    pub location: SourceLocation,
+}
+
+/// A parsed `SecRuleUpdateTargetByTag` directive.
+///
+/// ModSecurity v3 takes one list of targets after the selector
+/// (`seclang-parser.yy`): additions and `!`-prefixed exclusions, as in
+/// [`UpdateTargetById`], but no target to replace.
+#[derive(Debug, Clone)]
+pub struct UpdateTargetByMetadata {
+    /// The tag of the rules to update, compared exactly.
+    pub value: String,
+    /// Positive targets to append.
+    pub additions: Vec<VariableSpec>,
+    /// Target exclusions (the text after `!`, e.g. `ARGS:password`).
+    pub exclusions: Vec<String>,
     /// Source location for diagnostics.
     pub location: SourceLocation,
 }

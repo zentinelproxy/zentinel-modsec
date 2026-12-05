@@ -31,7 +31,7 @@ closed). A new divergence gets a row in the change that introduces it.
 | `Include` nesting | Limited to 100 levels; a file that includes itself is an error. | No depth limit. | Deliberate |
 | `Include` resolution | A relative path is tried as given, then beside the declaring file (v3's `find_resource` order). A missing literal path is a load error (since #76). A glob with no matches is allowed; a glob match that cannot be inspected (dangling symlink) is skipped with a warning; one that exists but cannot be read fails the load. | Same search order. Error handling for unreadable glob matches not compared in detail. | Matches for the search order |
 | Unknown directives | Logged and skipped. This includes `SecRuleUpdateActionById`, which v3 implements. | Implemented or rejected. | Gap |
-| `SecRuleRemoveByTag` / `SecRuleRemoveByMsg` | Compared exactly against the tag or message as written in the rule, once at load. | Compared per transaction against the macro-expanded tag or message (`RuleWithActions::containsTag`, `containsMsg`, used in `src/rules_set.cc`). A rule with `tag:'%{tx.foo}'` differs. | Deliberate |
+| `SecRuleRemoveByTag` / `SecRuleRemoveByMsg` / `SecRuleUpdateTargetByTag` | Compared exactly against the tag or message as written in the rule, once at load. | Compared per transaction against the macro-expanded tag or message (`RuleWithActions::containsTag`, `containsMsg`, used in `src/rules_set.cc` and `src/rule_with_operator.cc`). A rule with `tag:'%{tx.foo}'` differs. | Deliberate |
 
 ### Variables and collections
 

@@ -190,8 +190,8 @@ async fn waf(
 **Directives:** `SecRule`, `SecAction`, `SecMarker`, `SecRuleEngine`,
 `SecDefaultAction`, `SecRuleRemoveById`, `SecRuleRemoveByTag`,
 `SecRuleRemoveByMsg`, `SecRuleUpdateTargetById`, `SecRuleUpdateTargetByTag`,
-`SecRequestBodyAccess`, `SecResponseBodyAccess`, `SecRequestBodyLimit`,
-`SecResponseBodyLimit`,
+`SecRuleUpdateTargetByMsg`, `SecRequestBodyAccess`, `SecResponseBodyAccess`,
+`SecRequestBodyLimit`, `SecResponseBodyLimit`,
 `SecRequestBodyLimitAction`, `SecResponseBodyLimitAction`,
 `SecResponseBodyMimeType`, `SecResponseBodyMimeTypesClear`, `Include`. Other directives, including
 `SecRuleUpdateActionById` and `SecRequestBodyNoFilesLimit`,

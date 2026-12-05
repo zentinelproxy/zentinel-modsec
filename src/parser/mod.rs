@@ -257,6 +257,12 @@ impl Parser {
                     || Directive::Unknown(name.to_string()),
                     Directive::SecRuleUpdateTargetByTag,
                 )),
+            "secruleupdatetargetbymsg" => Ok(self
+                .parse_update_target_by_metadata(lexer, "SecRuleUpdateTargetByMsg")?
+                .map_or_else(
+                    || Directive::Unknown(name.to_string()),
+                    Directive::SecRuleUpdateTargetByMsg,
+                )),
             "secrequestbodyaccess" => self.parse_boolean_directive(lexer, "SecRequestBodyAccess"),
             "secresponsebodyaccess" => self.parse_boolean_directive(lexer, "SecResponseBodyAccess"),
             "secrequestbodylimit" => self.parse_body_limit(lexer, Directive::SecRequestBodyLimit),
@@ -463,9 +469,10 @@ impl Parser {
         }))
     }
 
-    /// Parse a SecRuleUpdateTargetByTag directive.
+    /// Parse a SecRuleUpdateTargetByTag or SecRuleUpdateTargetByMsg directive.
     ///
-    /// Syntax: `SecRuleUpdateTargetByTag TAG TARGET1[|TARGET2|...]`, with the
+    /// Syntax: `SecRuleUpdateTargetByTag TAG TARGET1[|TARGET2|...]` or
+    /// `SecRuleUpdateTargetByMsg MSG TARGET1[|TARGET2|...]`, with the
     /// targets of `SecRuleUpdateTargetById`. ModSecurity v3 has no replaced
     /// target here (`seclang-parser.yy`), so a directive naming one is
     /// reported and skipped (`None`) rather than half applied.

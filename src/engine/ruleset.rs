@@ -420,6 +420,9 @@ impl CompiledRuleset {
                     // they were written.
                     target_updates.push(TargetUpdate::Tag(update));
                 }
+                Directive::SecRuleUpdateTargetByMsg(update) => {
+                    target_updates.push(TargetUpdate::Msg(update));
+                }
                 Directive::SecMarker(marker) => {
                     ruleset.rules.add_marker(marker.name);
                 }
@@ -599,8 +602,8 @@ fn excluded_rules(directives: &[Directive]) -> Vec<bool> {
     excluded
 }
 
-/// Apply `SecRuleUpdateTargetById` and `SecRuleUpdateTargetByTag` directives
-/// to the compiled rules.
+/// Apply `SecRuleUpdateTargetById`, `SecRuleUpdateTargetByTag` and
+/// `SecRuleUpdateTargetByMsg` directives to the compiled rules.
 ///
 /// ModSecurity semantics, as CRS exclusion files rely on them:
 ///
@@ -612,7 +615,7 @@ fn excluded_rules(directives: &[Directive]) -> Vec<bool> {
 /// - `SecRuleUpdateTargetById 942100 "ARGS:foo" "ARGS:bar"` replaces the
 ///   `ARGS:bar` target with `ARGS:foo`.
 ///
-/// The update applies to the rule carrying the ID or the tag. For a chained
+/// The update applies to the rule carrying the ID, the tag or the message. For a chained
 /// rule that is the chain starter, matching ModSecurity, which identifies a
 /// chain by the starter's ID.
 fn apply_target_updates(ruleset: &mut CompiledRuleset, updates: &[TargetUpdate]) {
@@ -654,30 +657,32 @@ fn apply_target_updates(ruleset: &mut CompiledRuleset, updates: &[TargetUpdate])
     }
 }
 
-/// A `SecRuleUpdateTargetById` or `SecRuleUpdateTargetByTag` directive.
+/// A `SecRuleUpdateTargetById`, `SecRuleUpdateTargetByTag` or
+/// `SecRuleUpdateTargetByMsg` directive.
 enum TargetUpdate {
     Id(UpdateTargetById),
     Tag(UpdateTargetByMetadata),
+    Msg(UpdateTargetByMetadata),
 }
 
 impl TargetUpdate {
     fn additions(&self) -> &[VariableSpec] {
         match self {
             Self::Id(update) => &update.additions,
-            Self::Tag(update) => &update.additions,
+            Self::Tag(update) | Self::Msg(update) => &update.additions,
         }
     }
 
     fn exclusions(&self) -> &[String] {
         match self {
             Self::Id(update) => &update.exclusions,
-            Self::Tag(update) => &update.exclusions,
+            Self::Tag(update) | Self::Msg(update) => &update.exclusions,
         }
     }
 
-    /// Whether the directive names `rule`: by its ID, or by one of its tags,
-    /// compared exactly as `RuleWithActions::containsTag` compares them
-    /// (`src/rule_with_actions.cc`).
+    /// Whether the directive names `rule`: by its ID, by one of its tags or by
+    /// its message, compared exactly as `RuleWithActions::containsTag` and
+    /// `containsMsg` compare them (`src/rule_with_actions.cc`).
     fn selects(&self, rule: &CompiledRule) -> bool {
         match self {
             Self::Id(update) => rule
@@ -686,6 +691,7 @@ impl TargetUpdate {
                 .and_then(|id| id.parse::<u64>().ok())
                 .is_some_and(|id| update.ids.iter().any(|selector| selector.matches(id))),
             Self::Tag(update) => rule.tags().any(|tag| tag == update.value),
+            Self::Msg(update) => rule.metadata.msg.as_ref() == Some(&update.value),
         }
     }
 
@@ -697,6 +703,7 @@ impl TargetUpdate {
                 format!("SecRuleUpdateTargetById {}", ids.join(","))
             }
             Self::Tag(update) => format!("SecRuleUpdateTargetByTag {}", update.value),
+            Self::Msg(update) => format!("SecRuleUpdateTargetByMsg {}", update.value),
         }
     }
 }

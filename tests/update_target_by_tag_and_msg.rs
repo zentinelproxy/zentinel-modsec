@@ -1,7 +1,9 @@
-//! `SecRuleUpdateTargetByTag` updates the targets of every rule carrying a
-//! tag, as ModSecurity v3 does (`RulesExceptions::loadUpdateTargetByTag` in
+//! `SecRuleUpdateTargetByTag` and `SecRuleUpdateTargetByMsg` update the
+//! targets of every rule carrying a tag or a message, as ModSecurity v3 does
+//! (`RulesExceptions::loadUpdateTargetByTag` and `loadUpdateTargetByMsg` in
 //! `src/rules_exceptions.cc`, applied through `RuleWithActions::containsTag`
-//! in `RuleWithOperator::getVariablesExceptions`, `src/rule_with_operator.cc`).
+//! and `containsMsg` in `RuleWithOperator::getVariablesExceptions`,
+//! `src/rule_with_operator.cc`).
 
 mod common;
 
@@ -96,4 +98,33 @@ fn a_replaced_target_is_reported_and_the_directive_skipped() {
     // The skipped directive replaced nothing; the next one applies.
     assert!(blocked(&rules, "/?comment=one"));
     assert!(!blocked(&rules, "/?password=one"));
+}
+
+/// Rules told apart by their message only.
+const MSG_RULES: &str = "SecRuleEngine On\n\
+     SecRule ARGS \"@contains one\" \"id:1,phase:2,deny,msg:'SQL Injection Attack'\"\n\
+     SecRule ARGS \"@contains two\" \"id:2,phase:2,deny,msg:'SQL Injection Attack'\"\n\
+     SecRule ARGS \"@contains three\" \"id:3,phase:2,deny,msg:'SQL Injection Attack Detected'\"";
+
+#[test]
+fn an_exclusion_by_message_applies_to_every_rule_with_that_message() {
+    let rules = format!(
+        "{MSG_RULES}\nSecRuleUpdateTargetByMsg \"SQL Injection Attack\" \"!ARGS:password\""
+    );
+
+    assert!(!blocked(&rules, "/?password=one"));
+    assert!(!blocked(&rules, "/?password=two"));
+    assert!(blocked(&rules, "/?comment=one"));
+    // The message is compared whole, not as a prefix.
+    assert!(blocked(&rules, "/?password=three"));
+}
+
+#[test]
+fn a_target_is_appended_by_message() {
+    let rules = format!(
+        "{MSG_RULES}\nSecRuleUpdateTargetByMsg \"SQL Injection Attack Detected\" REQUEST_HEADERS:X-Custom"
+    );
+
+    assert!(blocked_with(&rules, "/", &[("X-Custom", "three")]));
+    assert!(!blocked_with(&rules, "/", &[("X-Custom", "one")]));
 }

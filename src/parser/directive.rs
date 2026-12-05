@@ -28,6 +28,9 @@ pub enum Directive {
     /// SecRuleUpdateTargetByTag directive - update the targets of the rules
     /// carrying this exact tag.
     SecRuleUpdateTargetByTag(UpdateTargetByMetadata),
+    /// SecRuleUpdateTargetByMsg directive - update the targets of the rules
+    /// with this exact message.
+    SecRuleUpdateTargetByMsg(UpdateTargetByMetadata),
     /// SecRuleUpdateActionById directive - update rule actions.
     SecRuleUpdateActionById {
         /// ID of the rule whose actions are being amended.
@@ -100,14 +103,15 @@ pub struct UpdateTargetById {
     pub location: SourceLocation,
 }
 
-/// A parsed `SecRuleUpdateTargetByTag` directive.
+/// A parsed `SecRuleUpdateTargetByTag` or `SecRuleUpdateTargetByMsg`
+/// directive.
 ///
 /// ModSecurity v3 takes one list of targets after the selector
 /// (`seclang-parser.yy`): additions and `!`-prefixed exclusions, as in
 /// [`UpdateTargetById`], but no target to replace.
 #[derive(Debug, Clone)]
 pub struct UpdateTargetByMetadata {
-    /// The tag of the rules to update, compared exactly.
+    /// The tag or message of the rules to update, compared exactly.
     pub value: String,
     /// Positive targets to append.
     pub additions: Vec<VariableSpec>,

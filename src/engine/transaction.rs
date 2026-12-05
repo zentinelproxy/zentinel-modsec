@@ -23,7 +23,7 @@ use crate::operators::{compile_operator, Operator};
 use crate::parser::{Action, ControlAction, DataAction, OperatorSpec, VariableName};
 use crate::variables::{
     Collection, MutableCollection, RequestData, ResolvedName, ResponseData, TxCollection,
-    VariableResolver,
+    VariableResolver, CAPTURE_KEYS,
 };
 
 /// Whether a lowercased Content-Type denotes a JSON body.
@@ -1343,14 +1343,12 @@ impl Transaction {
     /// ruleset should depend on a leftover like that, so the stale read is
     /// closed here.
     fn store_captures(&mut self, whole: Option<String>, groups: &[String]) {
-        for i in 0..10 {
-            self.tx.delete(&i.to_string());
-        }
+        self.tx.delete_captures();
         if let Some(w) = whole {
-            self.tx.set("0".to_string(), w);
+            self.tx.set(CAPTURE_KEYS[0].to_owned(), w);
         }
         for (i, g) in groups.iter().take(9).enumerate() {
-            self.tx.set((i + 1).to_string(), g.clone());
+            self.tx.set(CAPTURE_KEYS[i + 1].to_owned(), g.clone());
         }
     }
 

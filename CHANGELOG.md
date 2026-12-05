@@ -20,6 +20,7 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 - `t:base64DecodeExt` decodes as v3's forgiving decoder: it skips every byte that is no digit of the standard or URL-safe alphabet and needs no padding. It left a value with a stray character or missing padding encoded.
 - `t:urlEncode` writes a space as `+`, keeps `*` and uses lower-case hex digits, as v3 does: `A z+*` is `A+z%2b*`, not `A%20z%2B%2A`.
 - `t:jsDecode`, `t:cssDecode` and `t:sqlHexDecode` write an escape below 256 (`\xff`, `\u00e9`, a CSS `\ff`, `0xff`) as that byte, as v3 does, not as the two-byte UTF-8 of the Latin-1 character.
+- `t:base64Encode`, `t:hexEncode`, `t:urlEncode`, `t:md5`, `t:sha1` and `t:sha256` read a byte that is not UTF-8 as itself, not as its three-byte stand-in: `%ff` decoded and base64-encoded is `/w==`.
 
 ## [0.14.2] - 2026-12-03
 

@@ -782,7 +782,7 @@ impl Transformation for Sha256 {
     fn transform<'a>(&self, input: &'a str) -> Cow<'a, str> {
         use sha2::{Digest, Sha256 as Sha256Hasher};
         let mut hasher = Sha256Hasher::new();
-        hasher.update(input.as_bytes());
+        hasher.update(crate::bytes::request_bytes(input));
         let result = hasher.finalize();
         Cow::Owned(hex::encode(result))
     }

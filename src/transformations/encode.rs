@@ -1,4 +1,7 @@
 //! Encoding transformations.
+//!
+//! An encoder and a digest read the request's bytes: a byte that was not
+//! UTF-8 as itself, not as its stand-in character (crate::bytes).
 
 use super::Transformation;
 use std::borrow::Cow;
@@ -9,7 +12,9 @@ pub struct Base64Encode;
 impl Transformation for Base64Encode {
     fn transform<'a>(&self, input: &'a str) -> Cow<'a, str> {
         use base64::Engine;
-        Cow::Owned(base64::engine::general_purpose::STANDARD.encode(input))
+        Cow::Owned(
+            base64::engine::general_purpose::STANDARD.encode(crate::bytes::request_bytes(input)),
+        )
     }
 
     fn name(&self) -> &'static str {
@@ -22,7 +27,7 @@ pub struct HexEncode;
 
 impl Transformation for HexEncode {
     fn transform<'a>(&self, input: &'a str) -> Cow<'a, str> {
-        let encoded: String = input.bytes().map(|b| format!("{:02x}", b)).collect();
+        let encoded = hex::encode(crate::bytes::request_bytes(input));
         Cow::Owned(encoded)
     }
 
@@ -66,7 +71,7 @@ impl UrlEncode {
 
 impl Transformation for UrlEncode {
     fn transform<'a>(&self, input: &'a str) -> Cow<'a, str> {
-        Self::encode(input.as_bytes()).map_or(Cow::Borrowed(input), Cow::Owned)
+        Self::encode(&crate::bytes::request_bytes(input)).map_or(Cow::Borrowed(input), Cow::Owned)
     }
 
     fn leaves_unchanged(&self, input: &str) -> bool {
@@ -85,7 +90,7 @@ impl Transformation for Md5 {
     fn transform<'a>(&self, input: &'a str) -> Cow<'a, str> {
         use md5::{Digest, Md5 as Md5Hasher};
         let mut hasher = Md5Hasher::new();
-        hasher.update(input.as_bytes());
+        hasher.update(crate::bytes::request_bytes(input));
         let result = hasher.finalize();
         Cow::Owned(format!("{:x}", result))
     }
@@ -102,7 +107,7 @@ impl Transformation for Sha1 {
     fn transform<'a>(&self, input: &'a str) -> Cow<'a, str> {
         use sha1::{Digest, Sha1 as Sha1Hasher};
         let mut hasher = Sha1Hasher::new();
-        hasher.update(input.as_bytes());
+        hasher.update(crate::bytes::request_bytes(input));
         let result = hasher.finalize();
         Cow::Owned(format!("{:x}", result))
     }
@@ -153,6 +158,29 @@ mod tests {
         assert_eq!(
             t.transform("hello"),
             "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d"
+        );
+    }
+
+    /// A byte that was not UTF-8 is encoded and hashed as itself, not as
+    /// the three bytes of its stand-in character (crate::bytes).
+    #[test]
+    fn encoders_and_digests_read_the_bytes() {
+        let raw = crate::transformations::UrlDecode.transform("%ff%00%80");
+        assert_eq!(
+            Base64Encode.transform(&crate::transformations::UrlDecode.transform("%ff")),
+            "/w=="
+        );
+        assert_eq!(Base64Encode.transform(&raw), "/wCA");
+        assert_eq!(HexEncode.transform(&raw), "ff0080");
+        assert_eq!(UrlEncode.transform(&raw), "%ff%00%80");
+        assert_eq!(Md5.transform(&raw), "60cdccd4000580a3c394b8ad6ea9b899");
+        assert_eq!(
+            Sha1.transform(&raw),
+            "5b101b10a702a5f4c07341f584b73626276251ac"
+        );
+        assert_eq!(
+            crate::transformations::Sha256.transform(&raw),
+            "ef192b7af54e943f206ab27075ec1805384c972c9959fc5820f1fa7d5268fcef"
         );
     }
 }

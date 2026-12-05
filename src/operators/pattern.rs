@@ -333,6 +333,11 @@ impl PmOperator {
             patterns,
         })
     }
+
+    /// Whether the operator holds no phrase, as a phrase file may.
+    pub fn is_empty(&self) -> bool {
+        self.patterns.is_empty()
+    }
 }
 
 impl Operator for PmOperator {

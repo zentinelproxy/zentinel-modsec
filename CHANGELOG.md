@@ -9,6 +9,12 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-05
+
+CRS conformance: 5,060 of 5,184 runnable cases, unchanged. Read **Changed** before
+upgrading: body directives that were ignored now take effect, and several
+reported names and statuses follow ModSecurity v3.
+
 ### Changed
 
 - Previously ignored `SecRequestBodyAccess Off` and `SecResponseBodyAccess Off`

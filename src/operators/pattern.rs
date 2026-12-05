@@ -8,6 +8,7 @@ use crate::error::{Error, Result};
 use crate::line_regex::{LineAnchors, LineRegex, Syntax};
 use aho_corasick::AhoCorasick;
 use once_cell::sync::OnceCell;
+use regex_syntax::hir::{Hir, Look, LookSet};
 
 /// Regex operator (@rx) with lazy compilation.
 ///
@@ -142,13 +143,34 @@ fn compile(
 /// `PCRE2_DOTALL` and `PCRE2_MULTILINE`, as `@verifyCC` compiles its argument
 /// (`VerifyCC::init` in v3's operators/verify_cc.cc) and `Utils::Regex`
 /// compiles one by default (utils/regex.cc).
-pub(super) fn compile_multi_line(pattern: &str) -> Result<LineRegex> {
+///
+/// With it the assertions the pattern holds, read from the multi-line parse
+/// the regex is built from.
+pub(super) fn compile_multi_line(pattern: &str) -> Result<(LineRegex, LookSet)> {
     let error = |source: regex::Error| Error::RegexCompile {
         pattern: pattern.to_string(),
         source,
     };
     let (hir, syntax) = parse(pattern).map_err(|e| error(regex::Error::Syntax(e)))?;
-    compile(pattern, syntax, LineAnchors::of(&hir)).map_err(error)
+    let regex = compile(pattern, syntax, LineAnchors::of(&hir)).map_err(error)?;
+    Ok((regex, hir.properties().look_set()))
+}
+
+/// The pattern as [`compile_multi_line`] compiles it, anchored at the start
+/// of the haystack: `\A(?:pattern)`. `None` unless that text parses to `\A`
+/// followed by the pattern, in the same mode, which a comment in `(?x)` mode
+/// running to the end of the pattern would prevent by taking the closing
+/// parenthesis.
+pub(super) fn compile_multi_line_at_start(pattern: &str) -> Option<LineRegex> {
+    let anchored = format!(r"\A(?:{pattern})");
+    let (hir, syntax) = parse(pattern).ok()?;
+    let (anchored_hir, anchored_syntax) = parse(&anchored).ok()?;
+    if anchored_syntax.unicode != syntax.unicode
+        || anchored_hir != Hir::concat(vec![Hir::look(Look::Start), hir])
+    {
+        return None;
+    }
+    compile(&anchored, syntax, LineAnchors::of(&anchored_hir)).ok()
 }
 
 /// The pattern with each `\x{HH}` of at most a byte's value written `\xHH`.

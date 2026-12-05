@@ -1,7 +1,7 @@
 //! Patterns compiled with PCRE's MULTILINE flag, as ModSecurity v3 compiles
 //! `@rx` and regex key selections (`Utils::Regex` in `src/utils/regex.cc`).
 
-use regex::bytes::{Captures, Match, Regex, RegexBuilder};
+use regex::bytes::{CaptureLocations, Captures, Match, Regex, RegexBuilder};
 use regex_syntax::hir::{Hir, HirKind, Look};
 
 /// The flags a pattern is parsed and compiled with, besides the DOTALL and
@@ -276,6 +276,26 @@ impl Program<'_> {
     pub(crate) fn find_at<'h>(&self, haystack: &'h [u8], start: usize) -> Option<Match<'h>> {
         self.regex
             .find_at(haystack, start)
+            .filter(|found| self.is_pcre(haystack, found.start()))
+    }
+
+    /// Room for the groups of a match, for [`Program::captures_read_at`].
+    #[inline]
+    pub(crate) fn capture_locations(&self) -> CaptureLocations {
+        self.regex.capture_locations()
+    }
+
+    /// The leftmost match in `haystack` from `start` on, as
+    /// [`Program::find_at`] finds it, with its groups written to `locations`.
+    #[inline]
+    pub(crate) fn captures_read_at<'h>(
+        &self,
+        locations: &mut CaptureLocations,
+        haystack: &'h [u8],
+        start: usize,
+    ) -> Option<Match<'h>> {
+        self.regex
+            .captures_read_at(locations, haystack, start)
             .filter(|found| self.is_pcre(haystack, found.start()))
     }
 

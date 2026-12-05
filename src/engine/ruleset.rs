@@ -1264,7 +1264,12 @@ fn compile_operator_reporting(
     }
     match compile_operator(spec) {
         Ok(operator) => Ok((operator, spec.negated)),
-        Err(e) if matches!(spec.name, OperatorName::Rx | OperatorName::VerifyCc) => {
+        Err(e)
+            if matches!(
+                spec.name,
+                OperatorName::Rx | OperatorName::VerifyCc | OperatorName::VerifySsn
+            ) =>
+        {
             tracing::error!(
                 rule_id = %rule_id.as_deref().unwrap_or("(no id)"),
                 operator = ?spec.name,

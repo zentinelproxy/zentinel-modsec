@@ -1,6 +1,6 @@
 //! Transformation pipeline.
 
-use super::{create_transformation, Transformation};
+use super::{create_transformation_with_unicode_map, Transformation, UnicodeMap};
 use crate::error::Result;
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -26,6 +26,15 @@ impl TransformationPipeline {
 
     /// Create a pipeline from transformation names.
     pub fn from_names(names: &[String]) -> Result<Self> {
+        Self::from_names_with_unicode_map(names, None)
+    }
+
+    /// Create a pipeline from transformation names, `t:urlDecodeUni`
+    /// consulting `unicode_map` when there is one.
+    pub(crate) fn from_names_with_unicode_map(
+        names: &[String],
+        unicode_map: Option<&Arc<UnicodeMap>>,
+    ) -> Result<Self> {
         let mut transformations = Vec::new();
 
         for name in names {
@@ -35,7 +44,7 @@ impl TransformationPipeline {
                 continue;
             }
 
-            let t = create_transformation(name)?;
+            let t = create_transformation_with_unicode_map(name, unicode_map)?;
             transformations.push(t);
         }
 

@@ -4,11 +4,13 @@ mod decode;
 mod encode;
 mod normalize;
 mod pipeline;
+mod unicode_map;
 
 pub use decode::*;
 pub use encode::*;
 pub use normalize::*;
 pub use pipeline::TransformationPipeline;
+pub(crate) use unicode_map::UnicodeMap;
 
 use crate::error::{Error, Result};
 use std::borrow::Cow;
@@ -37,6 +39,18 @@ pub trait Transformation: Send + Sync {
 
 /// Create a transformation from a name.
 pub fn create_transformation(name: &str) -> Result<Arc<dyn Transformation>> {
+    create_transformation_with_unicode_map(name, None)
+}
+
+/// Create a transformation from a name, `t:urlDecodeUni` consulting
+/// `unicode_map` when there is one (`SecUnicodeMapFile`).
+pub(crate) fn create_transformation_with_unicode_map(
+    name: &str,
+    unicode_map: Option<&Arc<UnicodeMap>>,
+) -> Result<Arc<dyn Transformation>> {
+    if let Some(map) = unicode_map.filter(|_| name.eq_ignore_ascii_case("urlDecodeUni")) {
+        return Ok(Arc::new(MappedUrlDecodeUni(Arc::clone(map))));
+    }
     match name.to_lowercase().as_str() {
         // Decoding
         "urldecode" => Ok(Arc::new(UrlDecode)),

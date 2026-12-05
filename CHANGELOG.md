@@ -9,6 +9,16 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 ## [Unreleased]
 
+CRS conformance: 5,063 of 5,184 runnable cases, up from 5,060.
+
+### Added
+
+- `SecUnicodeMapFile <file> <code page>` loads the code page's section of a unicode map such as ModSecurity's `unicode.mapping`, and `t:urlDecodeUni` writes the byte it maps a `%uXXXX` to, as in v3: with `modsecurity.conf-recommended`'s code page 20127, `%u2019` is `'`. The file is found as a `@pmFromFile` file is, and the map applies to every rule, wherever the directive is. A directive without a code page, or with a file that cannot be read, is skipped with a warning where v3 refuses the configuration. The directive no longer reaches `ParserHost::unknown_directive`, and `Directive` has a `SecUnicodeMapFile` variant. The CRS conformance harness loads the map as the ModSecurity images the corpus runs against do (941100 tests 8 and 9, 942100 test 17).
+
+### Fixed
+
+- `t:urlDecodeUni` keeps only the low byte of a `%uXXXX` escape that the unicode map does not map and that is no fullwidth form of ASCII, as v3 does and as `t:jsDecode` and `t:cssDecode` do: `%u4f60` is `` ` ``. It wrote the UTF-8 of the character, and left an escape that names no character (`%ud800`) as it was. Without `SecUnicodeMapFile`, CRS 942100 test 16 (`%u2019` for an apostrophe) no longer matches, as in v3.
+
 ## [0.16.0] - 2026-12-05
 
 CRS conformance: 5,060 of 5,184 runnable cases, unchanged. Read **Changed** before

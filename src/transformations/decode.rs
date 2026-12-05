@@ -1,7 +1,9 @@
 //! Decoding transformations.
 
+use super::unicode_map::UnicodeMap;
 use super::Transformation;
 use std::borrow::Cow;
+use std::sync::Arc;
 
 /// The value of an ASCII hex digit.
 pub(super) fn hex_value(c: u8) -> Option<u8> {
@@ -11,11 +13,12 @@ pub(super) fn hex_value(c: u8) -> Option<u8> {
 /// Non-strict URL decoding on the request's bytes, as ModSecurity decodes
 /// (v3 `utils::urldecode_nonstrict_inplace`, `UrlDecodeUni::inplace`): `%XX`
 /// is the byte it names, an invalid or truncated escape is kept as it is, `+`
-/// is a space, and with `unicode`, `%uXXXX` is decoded too. Decoded bytes that do not
+/// is a space, and with `unicode`, `%uXXXX` is decoded too, to one byte: the
+/// one `map` gives the code point if it gives one. Decoded bytes that do not
 /// form UTF-8 are kept as themselves (crate::bytes), so neither the rest of
 /// the value nor `@validateUtf8Encoding` loses them. `None` when nothing was
 /// decoded.
-fn url_decode(input: &str, unicode: bool) -> Option<String> {
+fn url_decode(input: &str, unicode: bool, map: Option<&UnicodeMap>) -> Option<String> {
     let raw = crate::bytes::request_bytes(input);
     let b = &*raw;
     let mut out = Vec::with_capacity(b.len());
@@ -34,33 +37,21 @@ fn url_decode(input: &str, unicode: bool) -> Option<String> {
             continue;
         }
         if unicode && matches!(b.get(i + 1), Some(b'u' | b'U')) {
-            // `%uXXXX`: the code point, with full-width ASCII (U+FF01..U+FF5E)
-            // folded to the ASCII it imitates
-            let digits = &b[i + 2..b.len().min(i + 6)];
-            let code = (digits.len() == 4)
-                .then(|| {
-                    digits.iter().try_fold(0u32, |acc, &c| {
-                        hex_value(c).map(|d| acc * 16 + u32::from(d))
-                    })
-                })
-                .flatten();
-            let code = code.map(|c| {
-                if (0xff01..=0xff5e).contains(&c) {
-                    c - 0xfee0
-                } else {
-                    c
+            // `%uXXXX`: the byte the unicode map gives the code point
+            // (`SecUnicodeMapFile`), else its low byte, or the ASCII
+            // character of a fullwidth form (url_decode_uni.cc:56-98)
+            match hex(b.get(i + 2..i + 6)).and_then(hex_u32) {
+                Some(code) => {
+                    out.push(map.and_then(|m| m.get(code)).unwrap_or(low_byte(code)));
+                    changed = true;
+                    i += 6;
                 }
-            });
-            if let Some(c) = code.and_then(char::from_u32) {
-                let mut buf = [0u8; 4];
-                out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
-                changed = true;
-                i += 2 + digits.len();
-            } else {
-                // Invalid or truncated: v3 copies the `%u` and goes on
-                // decoding at the character after it
-                out.extend_from_slice(&b[i..i + 2]);
-                i += 2;
+                None => {
+                    // Invalid or truncated: v3 copies the `%u` and goes on
+                    // decoding at the character after it
+                    out.extend_from_slice(&b[i..i + 2]);
+                    i += 2;
+                }
             }
             continue;
         }
@@ -92,7 +83,7 @@ pub struct UrlDecode;
 
 impl Transformation for UrlDecode {
     fn transform<'a>(&self, input: &'a str) -> Cow<'a, str> {
-        url_decode(input, false).map_or(Cow::Borrowed(input), Cow::Owned)
+        url_decode(input, false, None).map_or(Cow::Borrowed(input), Cow::Owned)
     }
 
     // Only `%` and `+` are changed.
@@ -106,12 +97,13 @@ impl Transformation for UrlDecode {
 }
 
 /// URL decode with Unicode support: `%XX` as bytes, as `t:urlDecode`, and
-/// `%uXXXX` as the code point.
+/// `%uXXXX` as the low byte of the code point, or the ASCII character of a
+/// fullwidth form, as `t:jsDecode` writes `\uHHHH`.
 pub struct UrlDecodeUni;
 
 impl Transformation for UrlDecodeUni {
     fn transform<'a>(&self, input: &'a str) -> Cow<'a, str> {
-        url_decode(input, true).map_or(Cow::Borrowed(input), Cow::Owned)
+        url_decode(input, true, None).map_or(Cow::Borrowed(input), Cow::Owned)
     }
 
     // Every character but `%` and `+` is copied.
@@ -121,6 +113,25 @@ impl Transformation for UrlDecodeUni {
 
     fn name(&self) -> &'static str {
         "urlDecodeUni"
+    }
+}
+
+/// `t:urlDecodeUni` with the unicode map `SecUnicodeMapFile` loaded: a
+/// `%uXXXX` the map has a byte for is that byte, any other is decoded as
+/// [`UrlDecodeUni`] decodes it (v3 `url_decode_uni.cc`).
+pub(crate) struct MappedUrlDecodeUni(pub(crate) Arc<UnicodeMap>);
+
+impl Transformation for MappedUrlDecodeUni {
+    fn transform<'a>(&self, input: &'a str) -> Cow<'a, str> {
+        url_decode(input, true, Some(&self.0)).map_or(Cow::Borrowed(input), Cow::Owned)
+    }
+
+    fn leaves_unchanged(&self, input: &str) -> bool {
+        UrlDecodeUni.leaves_unchanged(input)
+    }
+
+    fn name(&self) -> &'static str {
+        UrlDecodeUni.name()
     }
 }
 
@@ -488,8 +499,18 @@ mod tests {
             assert_eq!(t.transform(&escaped), char::from(ascii).to_string());
         }
         assert_eq!(t.transform("%UFF21"), "A");
-        assert_eq!(t.transform("%uFF00%uFF5F"), "＀｟");
         assert_eq!(t.transform("Ａ"), "Ａ");
+    }
+
+    /// Without a unicode map v3 keeps only the low byte of `%uXXXX`, or the
+    /// ASCII character of a fullwidth form (url_decode_uni.cc:83-98), as
+    /// t:jsDecode and t:cssDecode do.
+    #[test]
+    fn url_decode_uni_keeps_only_the_low_byte() {
+        assert_eq!(
+            decoded_bytes(&UrlDecodeUni, "%u4f60%ud800%uFF00%uff5f%u00e9%u0041"),
+            b"`\0\0_\xe9A"
+        );
     }
 
     #[test]

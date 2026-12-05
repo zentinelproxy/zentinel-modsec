@@ -61,6 +61,10 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 - `setsid`, `setuid`, `deprecatevar`, `exec`, `append` and `prepend` parse to their own `DataAction`, and `proxy`, `pause` and `xmlns` are left out of the rule's actions. They were parsed as `noauditlog`, which replaced an `auditlog` of the same rule. None of them is executed, as before, and each is now warned about at load.
 - A chain is one rule for `skip` and for `ctl:ruleRemoveById`/`ctl:ruleRemoveByTag`, as in ModSecurity v3. `skip` passed over the starter alone and ran its links as rules of their own, and a link carrying a removed tag was dropped from a running chain, which then took the next rule for its link.
 
+### Changed
+
+- `status` sets the response status of a rule that redirects or drops, as in ModSecurity v3: `redirect` keeps a status from 301 to 307 and answers 302 otherwise, and `drop` keeps any status but 200. Both ignored it; `drop` without a status still answers 444.
+
 ## [0.14.2] - 2026-12-03
 
 CRS conformance: 5,060 of 5,184 runnable cases, unchanged.

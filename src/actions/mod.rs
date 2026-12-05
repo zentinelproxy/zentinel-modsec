@@ -164,14 +164,12 @@ pub fn execute_actions_without_metadata(
     matched_value: Option<&str>,
 ) -> ActionResult {
     let mut result = ActionResult::default();
-    let mut status = None;
 
     for action in actions {
         match action {
             Action::Disruptive(d) => {
                 result.disruptive = Some(execute_disruptive(d));
             }
-            Action::Metadata(MetadataAction::Status(named)) => status = Some(*named),
             Action::Flow(f) => {
                 result.flow = execute_flow(f);
             }
@@ -194,7 +192,7 @@ pub fn execute_actions_without_metadata(
 
     // `status` names the response status of a rule that denies. `block` denies
     // here, so it takes the status too; without one it keeps the default.
-    if let Some(status) = status {
+    if let Some(status) = named_status(actions) {
         if matches!(
             result.disruptive,
             Some(DisruptiveOutcome::Deny(_) | DisruptiveOutcome::Block)
@@ -204,6 +202,14 @@ pub fn execute_actions_without_metadata(
     }
 
     result
+}
+
+/// The response status the last `status` action of a rule names.
+pub(crate) fn named_status(actions: &[Action]) -> Option<u16> {
+    actions.iter().rev().find_map(|action| match action {
+        Action::Metadata(MetadataAction::Status(status)) => Some(*status),
+        _ => None,
+    })
 }
 
 /// Execute a disruptive action.

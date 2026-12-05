@@ -16,6 +16,9 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 ### Fixed
 
 - `RuleMessage::log_line` writes a byte that is not UTF-8 as one `\xHH`, as v3's `toHexIfNeeded` does, and counts it as one byte for the 200-byte cut of `data`. It wrote the three bytes of the engine's stand-in character (`\xef\x9f\xbf` for `\xff`), and the cut could split them.
+### Fixed
+
+- `t:sqlHexDecode` decodes `0X` as well as `0x` and copies an odd trailing hex digit and a `0x` before fewer than two digits, as v3 does: `0x00exec` is a NUL and `exec`. It dropped the odd digit and the `0x`, so `0x00exec` became a NUL and `xec`.
 
 ## [0.15.0] - 2026-12-05
 

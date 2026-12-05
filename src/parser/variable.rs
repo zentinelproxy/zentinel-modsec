@@ -278,6 +278,12 @@ pub enum VariableName {
     MultipartUnmatchedBoundary,
     /// `MULTIPART_PART_HEADERS`
     MultipartPartHeaders,
+    /// `MULTIPART_NAME` — the name of every multipart part.
+    MultipartName,
+    /// `MULTIPART_FILENAME` — the filename of every multipart part that has one.
+    MultipartFilename,
+    /// `MULTIPART_DUPLICATE_PART_HEADER` — a part repeated a header or parameter.
+    MultipartDuplicatePartHeader,
 
     // XML
     /// `XML`
@@ -409,6 +415,9 @@ impl VariableName {
             | VariableName::FilesCombinedSize
             | VariableName::UniqueId
             | VariableName::MultipartPartHeaders
+            | VariableName::MultipartName
+            | VariableName::MultipartFilename
+            | VariableName::MultipartDuplicatePartHeader
             | VariableName::ReqBodyProcessor
             | VariableName::ReqBodyError
             | VariableName::ReqBodyErrorMsg
@@ -558,6 +567,9 @@ static VARIABLE_MAP: phf::Map<&'static str, VariableName> = phf_map! {
     "MULTIPART_MISSING_SEMICOLON" => VariableName::MultipartMissingSemicolon,
     "MULTIPART_UNMATCHED_BOUNDARY" => VariableName::MultipartUnmatchedBoundary,
     "MULTIPART_PART_HEADERS" => VariableName::MultipartPartHeaders,
+    "MULTIPART_NAME" => VariableName::MultipartName,
+    "MULTIPART_FILENAME" => VariableName::MultipartFilename,
+    "MULTIPART_DUPLICATE_PART_HEADER" => VariableName::MultipartDuplicatePartHeader,
 };
 
 impl VariableName {
@@ -612,6 +624,8 @@ impl VariableName {
                 | Self::FilesTmpnames
                 | Self::FilesNames
                 | Self::MultipartPartHeaders
+                | Self::MultipartName
+                | Self::MultipartFilename
         )
     }
 }

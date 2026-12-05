@@ -25,6 +25,7 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 - Accept request and response header bytes through the transaction API, retaining invalid UTF-8 for byte-aware operators.
 - Expose transaction-local audit mode and audit-part changes to embedding applications that write audit logs.
+- `MULTIPART_NAME`, `MULTIPART_FILENAME` and `MULTIPART_DUPLICATE_PART_HEADER`, as in ModSecurity v3. Rules naming them no longer fail to load.
 
 ### Fixed
 

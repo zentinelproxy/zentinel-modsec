@@ -1035,6 +1035,12 @@ impl Transaction {
                 if record_id && acting_rule.id.is_some() {
                     self.matched_rules.push(acting_at, &self.ruleset);
                 }
+                // An update's setvar runs once the rule has matched, before
+                // its message is expanded (`executeActionsAfterFullMatch`,
+                // `src/rule_with_actions.cc`).
+                for op in &acting_rule.full_match_setvars {
+                    self.apply_setvar(op, acting_rule.id.as_deref());
+                }
 
                 // The acting rule's metadata, prepared at load, with its
                 // message's macros expanded now, while MATCHED_VAR and TX:0 are

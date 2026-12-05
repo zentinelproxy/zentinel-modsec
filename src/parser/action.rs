@@ -3,7 +3,7 @@
 use crate::error::{Error, Result};
 
 /// An action in a SecRule.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Action {
     /// Disruptive action (deny, block, pass, allow, redirect, drop).
     Disruptive(DisruptiveAction),
@@ -22,7 +22,7 @@ pub enum Action {
 }
 
 /// Disruptive actions.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum DisruptiveAction {
     /// Deny the request (return status).
     Deny,
@@ -43,7 +43,7 @@ pub enum DisruptiveAction {
 }
 
 /// Flow control actions.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum FlowAction {
     /// Chain to next rule.
     Chain,
@@ -56,7 +56,7 @@ pub enum FlowAction {
 }
 
 /// Metadata actions.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum MetadataAction {
     /// Rule ID.
     Id(u64),
@@ -83,7 +83,7 @@ pub enum MetadataAction {
 }
 
 /// Data actions.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum DataAction {
     /// Set variable.
     SetVar(SetVarSpec),
@@ -118,7 +118,7 @@ pub enum DataAction {
 }
 
 /// SetVar specification.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SetVarSpec {
     /// Collection name (e.g., "tx").
     pub collection: String,
@@ -129,7 +129,7 @@ pub struct SetVarSpec {
 }
 
 /// SetVar value types.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum SetVarValue {
     /// Set to string value.
     String(String),
@@ -146,7 +146,7 @@ pub enum SetVarValue {
 }
 
 /// Logging actions.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum LoggingAction {
     /// Enable logging.
     Log,
@@ -169,7 +169,7 @@ pub enum LoggingAction {
 }
 
 /// Control actions.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ControlAction {
     /// Control directive.
     pub directive: String,

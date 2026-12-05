@@ -190,12 +190,11 @@ async fn waf(
 **Directives:** `SecRule`, `SecAction`, `SecMarker`, `SecRuleEngine`,
 `SecDefaultAction`, `SecRuleRemoveById`, `SecRuleRemoveByTag`,
 `SecRuleRemoveByMsg`, `SecRuleUpdateTargetById`, `SecRuleUpdateTargetByTag`,
-`SecRuleUpdateTargetByMsg`, `SecRequestBodyAccess`, `SecResponseBodyAccess`,
-`SecRequestBodyLimit`, `SecResponseBodyLimit`,
+`SecRuleUpdateTargetByMsg`, `SecRuleUpdateActionById`, `SecRequestBodyAccess`,
+`SecResponseBodyAccess`, `SecRequestBodyLimit`, `SecResponseBodyLimit`,
 `SecRequestBodyLimitAction`, `SecResponseBodyLimitAction`,
 `SecResponseBodyMimeType`, `SecResponseBodyMimeTypesClear`, `Include`. Other directives, including
-`SecRuleUpdateActionById` and `SecRequestBodyNoFilesLimit`,
-are logged and skipped.
+`SecRequestBodyNoFilesLimit`, are logged and skipped.
 
 A relative `Include` is tried as given, relative to the working directory, and
 then beside the declaring file, as in ModSecurity v3. A glob with no matches is

@@ -1,12 +1,14 @@
 //! Compiled ruleset for efficient rule matching.
 
-use crate::actions::{execute_actions_without_metadata, rule_metadata, ActionResult, RuleMetadata};
+use crate::actions::{
+    execute_actions_without_metadata, rule_metadata, ActionResult, RuleMetadata, SetVarOp,
+};
 use crate::error::Result;
 use crate::operators::{compile_operator, NoMatchOperator, Operator, PmOperator};
 use crate::parser::{
-    Action, DataAction, Directive, FlowAction, MetadataAction, OperatorName, OperatorSpec, Parser,
-    RuleEngineMode as ParserRuleEngineMode, RuleIdSelector, Selection, UpdateTargetById,
-    UpdateTargetByMetadata, VariableName, VariableSpec, XmlTarget,
+    Action, DataAction, Directive, DisruptiveAction, FlowAction, MetadataAction, OperatorName,
+    OperatorSpec, Parser, RuleEngineMode as ParserRuleEngineMode, RuleIdSelector, Selection,
+    UpdateTargetById, UpdateTargetByMetadata, VariableName, VariableSpec, XmlTarget,
 };
 use crate::transformations::TransformationPipeline;
 
@@ -14,7 +16,7 @@ use super::operand_macro;
 use super::phase::Phase;
 use super::plan::RulePlan;
 use super::transaction::InitialState;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 /// A parsed SecRule ready for execution.
@@ -60,6 +62,10 @@ pub struct CompiledRule {
     /// reads them. Worked out at load time, as the actions are fixed by then,
     /// so a match copies neither its `setvar`s nor its `ctl:`s.
     pub on_match: ActionResult,
+    /// The `setvar` actions a `SecRuleUpdateActionById` adds. ModSecurity v3
+    /// runs them once the rule, with its whole chain, has matched, rather than
+    /// for each value the rule matched as it does the rule's own.
+    pub full_match_setvars: Vec<SetVarOp>,
     /// What a match reports: `actions` as `rule_metadata` reads them, its
     /// `msg` and `logdata` with their macros unexpanded, which a match
     /// expands. Worked out at load time, so a match that logs nothing and
@@ -250,6 +256,12 @@ impl CompiledRuleset {
         let excluded = excluded_rules(&directives);
         let mut target_updates: Vec<TargetUpdate> = Vec::new();
         let mut unresolvable_operands: BTreeMap<String, usize> = BTreeMap::new();
+        // `SecRuleUpdateActionById` is applied once every rule is compiled,
+        // as it may name a rule written after it. It needs the defaults each
+        // rule inherited, so they are followed while compiling.
+        let action_updates = collect_action_updates(&directives);
+        let mut defaults: HashMap<Phase, Vec<Action>> = HashMap::new();
+        let mut updated_rules: Vec<UpdatedRule> = Vec::new();
 
         for (directive, excluded) in directives.into_iter().zip(excluded) {
             if excluded {
@@ -345,6 +357,7 @@ impl CompiledRuleset {
                         multi_match: has_multi_match(&rule.actions),
                         skip_after_index: None,
                         on_match: execute_actions_without_metadata(&rule.actions, None),
+                        full_match_setvars: Vec::new(),
                         metadata: rule_metadata(&rule.actions),
                         actions: rule.actions,
                         is_chain,
@@ -353,6 +366,14 @@ impl CompiledRuleset {
 
                     let rules_for_phase = ruleset.rules.by_phase.entry(phase).or_default();
                     let idx = rules_for_phase.len();
+                    note_updated_rule(
+                        &compiled,
+                        idx,
+                        &action_updates,
+                        &defaults,
+                        true,
+                        &mut updated_rules,
+                    );
                     rules_for_phase.push(compiled);
 
                     // Handle chaining
@@ -401,12 +422,21 @@ impl CompiledRuleset {
                         multi_match: has_multi_match(&sec_action.actions),
                         skip_after_index: None,
                         on_match: execute_actions_without_metadata(&sec_action.actions, None),
+                        full_match_setvars: Vec::new(),
                         metadata: rule_metadata(&sec_action.actions),
                         actions: sec_action.actions,
                         is_chain: false,
                         chain_next: None,
                     };
 
+                    note_updated_rule(
+                        &compiled,
+                        ruleset.rules.for_phase(phase).len(),
+                        &action_updates,
+                        &defaults,
+                        false,
+                        &mut updated_rules,
+                    );
                     ruleset.rules.add(phase, compiled);
                 }
                 Directive::SecRuleUpdateTargetById(update) => {
@@ -423,6 +453,9 @@ impl CompiledRuleset {
                 Directive::SecRuleUpdateTargetByMsg(update) => {
                     target_updates.push(TargetUpdate::Msg(update));
                 }
+                Directive::SecDefaultAction(actions) if !action_updates.is_empty() => {
+                    defaults.insert(extract_phase(&actions), actions);
+                }
                 Directive::SecMarker(marker) => {
                     ruleset.rules.add_marker(marker.name);
                 }
@@ -433,6 +466,10 @@ impl CompiledRuleset {
         }
 
         apply_target_updates(&mut ruleset, &target_updates);
+        report_unmatched_action_updates(&action_updates, &updated_rules);
+        // After the target updates: v3 selects a rule by its own tags and
+        // message only (`containsTag`, `containsMsg`), not by an update's.
+        apply_action_updates(&mut ruleset, updated_rules);
         ruleset.rules.resolve_skip_targets();
         report_unresolvable_operands(&unresolvable_operands);
 
@@ -654,6 +691,261 @@ fn apply_target_updates(ruleset: &mut CompiledRuleset, updates: &[TargetUpdate])
                 rule.variables.extend(update.additions().iter().cloned());
             }
         }
+    }
+}
+
+/// The actions of the `SecRuleUpdateActionById` directives, by rule ID, in
+/// the order they were written.
+///
+/// ModSecurity v3 drops the actions that configure a rule (`id`, `phase`,
+/// `chain`, `rev`, `ver`, `maturity`, `accuracy`) from an update with a
+/// message (`RulesExceptions::loadUpdateActionById`,
+/// `src/rules_exceptions.cc:34-56`). They are dropped here too, with a
+/// warning.
+fn collect_action_updates(directives: &[Directive]) -> HashMap<u64, Vec<Action>> {
+    let mut updates: HashMap<u64, Vec<Action>> = HashMap::new();
+    let mut ignored: BTreeMap<&'static str, usize> = BTreeMap::new();
+    for directive in directives {
+        let Directive::SecRuleUpdateActionById { id, actions } = directive else {
+            continue;
+        };
+        let update = updates.entry(*id).or_default();
+        for action in actions {
+            match configuration_action(action) {
+                Some(name) => *ignored.entry(name).or_default() += 1,
+                None => update.push(action.clone()),
+            }
+        }
+    }
+    for (action, count) in ignored {
+        tracing::warn!(
+            action,
+            occurrences = count,
+            "SecRuleUpdateActionById cannot change the `{action}` of a rule; \
+             the action was ignored, as ModSecurity v3 does"
+        );
+    }
+    updates
+}
+
+/// The name of an action ModSecurity v3 applies when the rule is loaded
+/// (`Action::Kind::ConfigurationKind`), or `None` for one it runs with the
+/// rule.
+fn configuration_action(action: &Action) -> Option<&'static str> {
+    Some(match action {
+        Action::Metadata(MetadataAction::Id(_)) => "id",
+        Action::Metadata(MetadataAction::Phase(_)) => "phase",
+        Action::Metadata(MetadataAction::Rev(_)) => "rev",
+        Action::Metadata(MetadataAction::Ver(_)) => "ver",
+        Action::Metadata(MetadataAction::Maturity(_)) => "maturity",
+        Action::Metadata(MetadataAction::Accuracy(_)) => "accuracy",
+        Action::Flow(FlowAction::Chain) => "chain",
+        _ => return None,
+    })
+}
+
+/// A compiled rule a `SecRuleUpdateActionById` names.
+struct UpdatedRule {
+    id: u64,
+    phase: Phase,
+    index: usize,
+    update: Vec<Action>,
+    /// The `SecDefaultAction` of the rule's phase when it was declared.
+    defaults: Vec<Action>,
+    /// Whether the parser merged `defaults` into the rule's actions, as it
+    /// does for `SecRule` but not for `SecAction`.
+    inherits_defaults: bool,
+}
+
+/// Remember `rule`, about to be stored at `index` of its phase, if an update
+/// names it.
+fn note_updated_rule(
+    rule: &CompiledRule,
+    index: usize,
+    updates: &HashMap<u64, Vec<Action>>,
+    defaults: &HashMap<Phase, Vec<Action>>,
+    inherits_defaults: bool,
+    updated: &mut Vec<UpdatedRule>,
+) {
+    let Some((id, update)) = rule
+        .id
+        .as_ref()
+        .and_then(|id| id.parse::<u64>().ok())
+        .and_then(|id| updates.get(&id).map(|update| (id, update)))
+    else {
+        return;
+    };
+    updated.push(UpdatedRule {
+        id,
+        phase: rule.phase,
+        index,
+        update: update.clone(),
+        defaults: defaults.get(&rule.phase).cloned().unwrap_or_default(),
+        inherits_defaults,
+    });
+}
+
+/// Warn about each `SecRuleUpdateActionById` that names no rule.
+///
+/// ModSecurity v3 says nothing here, as it looks the update up by the ID of
+/// each rule it evaluates (`executeActionsAfterFullMatch`,
+/// `src/rule_with_actions.cc`). Now that the update takes effect, a
+/// mistyped ID is worth reporting.
+fn report_unmatched_action_updates(updates: &HashMap<u64, Vec<Action>>, updated: &[UpdatedRule]) {
+    let matched: HashSet<u64> = updated.iter().map(|rule| rule.id).collect();
+    let unmatched: BTreeSet<u64> = updates
+        .keys()
+        .filter(|id| !matched.contains(id))
+        .copied()
+        .collect();
+    for rule_id in unmatched {
+        tracing::warn!(
+            rule_id,
+            "SecRuleUpdateActionById names rule {rule_id}, but no rule has that \
+             id or the rule was removed; the update does nothing"
+        );
+    }
+}
+
+/// Apply `SecRuleUpdateActionById` to the rules it names.
+///
+/// ModSecurity v3 keeps an update apart from the rule and runs it with the
+/// rule (`src/rule_with_actions.cc`), wherever the directive is written:
+///
+/// - transformations run after the rule's own; a `t:none` in the update
+///   drops only the update's transformations before it
+///   (`executeTransformations`, 403-427);
+/// - any other action marks the rule's disruptive action, `block` included,
+///   as already run (`executeActionsAfterFullMatch`, 265-295), so the rule
+///   takes the update's disruptive action, or none;
+/// - the other actions run after the defaults' and before the rule's own
+///   (250-291), so the rule's own `msg`, `severity`, `logdata`, `status`,
+///   `log` or `nolog` wins over the update's, which wins over a
+///   `SecDefaultAction`'s;
+/// - tags are reported after the rule's own, but do not select the rule
+///   (`containsTag` reads the rule's own);
+/// - `setvar` runs once the rule, with its whole chain, has matched;
+/// - `capture` and `multiMatch` do nothing, as v3 reads them from the rule's
+///   own actions only (`RuleWithActions::RuleWithActions`, 96-102).
+fn apply_action_updates(ruleset: &mut CompiledRuleset, updated: Vec<UpdatedRule>) {
+    for updated in updated {
+        let Some(rule) = ruleset
+            .rules
+            .by_phase
+            .get_mut(&updated.phase)
+            .and_then(|rules| rules.get_mut(updated.index))
+        else {
+            continue;
+        };
+        if let Err(error) = apply_action_update(rule, &updated) {
+            tracing::warn!(
+                rule_id = rule.id.as_deref().unwrap_or_default(),
+                %error,
+                "SecRuleUpdateActionById was skipped"
+            );
+        }
+    }
+}
+
+fn apply_action_update(rule: &mut CompiledRule, updated: &UpdatedRule) -> Result<()> {
+    let defaults = &updated.defaults;
+    let mut actions = rule.actions.clone();
+    if updated
+        .update
+        .iter()
+        .any(|action| !matches!(action, Action::Transformation(_)))
+    {
+        if !updated
+            .update
+            .iter()
+            .any(|action| matches!(action, Action::Disruptive(_)))
+        {
+            warn_blocking_action_removed(rule, updated.id);
+        }
+        actions.retain(|action| !matches!(action, Action::Disruptive(_)));
+    }
+
+    let mut own_actions = Vec::new();
+    let mut disruptive = Vec::new();
+    let mut transformations = Vec::new();
+    let mut setvars = Vec::new();
+    let mut tags = Vec::new();
+    for action in &updated.update {
+        match action {
+            Action::Transformation(name) if name.eq_ignore_ascii_case("none") => {
+                transformations.clear()
+            }
+            Action::Transformation(_) => transformations.push(action.clone()),
+            // `Block::evaluate` (`src/actions/block.cc`) runs the disruptive
+            // action of the phase's `SecDefaultAction`, resolved here as the
+            // parser resolves a rule's own `block`.
+            Action::Disruptive(DisruptiveAction::Block) => disruptive.push(
+                defaults
+                    .iter()
+                    .find(|a| {
+                        matches!(a, Action::Disruptive(d) if !matches!(d, DisruptiveAction::Block))
+                    })
+                    .unwrap_or(action)
+                    .clone(),
+            ),
+            Action::Disruptive(_) => disruptive.push(action.clone()),
+            Action::Data(DataAction::SetVar(_)) => setvars.push(action.clone()),
+            Action::Metadata(MetadataAction::Tag(tag)) => tags.push(tag.clone()),
+            Action::Data(DataAction::Capture) | Action::Flow(FlowAction::MultiMatch) => {}
+            _ => own_actions.push(action.clone()),
+        }
+    }
+
+    // Where the rule's own actions start, after those it inherited. The
+    // parser puts the defaults the rule does not override first, in their
+    // order, so they are the longest run of `defaults`, in order, at the
+    // start of the list. A rule's own action equal to a default it overrides,
+    // written before the first that is not a default (usually `id`), is
+    // taken for inherited.
+    let own_start = if updated.inherits_defaults {
+        let mut remaining = defaults.iter();
+        actions
+            .iter()
+            .take_while(|action| remaining.any(|default| default == *action))
+            .count()
+    } else {
+        0
+    };
+    actions.splice(own_start..own_start, own_actions);
+    actions.extend(disruptive);
+    actions.extend(transformations);
+
+    rule.transformations = extract_transformations(&actions)?;
+    rule.on_match = execute_actions_without_metadata(&actions, None);
+    rule.metadata = rule_metadata(&actions);
+    rule.metadata.tags.extend(tags);
+    rule.full_match_setvars = execute_actions_without_metadata(&setvars, None).setvar_ops;
+    rule.actions = actions;
+    Ok(())
+}
+
+/// Warn that an update without a disruptive action takes away the blocking
+/// action of rule `id`: its own, or the one it inherited from
+/// `SecDefaultAction`, which the parser has merged into its actions.
+/// ModSecurity v3 drops it as well, but a tuning line such as
+/// `SecRuleUpdateActionById 949110 "nolog"` did nothing while the directive
+/// was ignored, so a ruleset that had one would stop blocking unnoticed.
+fn warn_blocking_action_removed(rule: &CompiledRule, id: u64) {
+    for action in &rule.actions {
+        let action = match action {
+            Action::Disruptive(DisruptiveAction::Deny) => "deny",
+            Action::Disruptive(DisruptiveAction::Drop) => "drop",
+            Action::Disruptive(DisruptiveAction::Redirect(_)) => "redirect",
+            Action::Disruptive(DisruptiveAction::Block) => "block",
+            _ => continue,
+        };
+        tracing::warn!(
+            rule_id = id,
+            action,
+            "SecRuleUpdateActionById gives rule {id} no disruptive action, so it \
+             takes away the rule's `{action}`, as ModSecurity v3 does; the rule \
+             no longer blocks"
+        );
     }
 }
 
@@ -994,6 +1286,7 @@ fn report_unsupported_controls(directives: &[Directive]) {
         let actions = match directive {
             Directive::SecRule(rule) => &rule.actions,
             Directive::SecAction(action) => &action.actions,
+            Directive::SecRuleUpdateActionById { actions, .. } => actions,
             _ => continue,
         };
         for (name, value, reason) in super::control::unsupported_controls(actions) {
@@ -1048,6 +1341,7 @@ fn skip_unsupported_setvars(directives: &mut [Directive]) {
         let actions = match directive {
             Directive::SecRule(rule) => &mut rule.actions,
             Directive::SecAction(action) => &mut action.actions,
+            Directive::SecRuleUpdateActionById { actions, .. } => actions,
             _ => continue,
         };
         actions.retain(|action| match action {

@@ -139,6 +139,7 @@ fn acts_on_tx(rule: &CompiledRule) -> bool {
     let on_match = &rule.on_match;
     let only_tx = operand_macro::reads_only_tx;
     on_match.control_ops.is_empty()
+        && rule.full_match_setvars.is_empty()
         && on_match.flow == FlowOutcome::Continue
         && matches!(on_match.disruptive, None | Some(DisruptiveOutcome::Pass))
         && on_match.setvar_ops.iter().all(|op| {

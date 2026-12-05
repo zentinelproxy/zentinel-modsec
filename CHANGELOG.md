@@ -14,6 +14,10 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 - `SecRuleUpdateTargetByTag` appends or excludes targets of every rule carrying the tag, compared exactly, as in ModSecurity v3. It was skipped as an unknown directive, and no longer reaches `ParserHost::unknown_directive`. A replaced target, which v3 does not accept here, is reported and the directive skipped. These directives usually carry exclusions such as `!ARGS:password`, so a ruleset that already used them inspects less after upgrading.
 - `SecRuleUpdateTargetByMsg` does the same for every rule with the message, compared exactly.
 
+### Fixed
+
+- A `ctl:ruleRemoveTargetById` or `ctl:ruleRemoveTargetByTag` whose target is no known variable, a regular expression (`ARGS:/^tok/`) or a list (`ARGS:a|ARGS:b`) is reported when the rules load, as it removes nothing. An unknown variable was reported only when the `ctl:` first fired, the others not at all.
+
 ## [0.15.0] - 2026-12-05
 
 CRS conformance: 5,060 of 5,184 runnable cases, unchanged. Read **Changed** before

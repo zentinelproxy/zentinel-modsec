@@ -818,9 +818,15 @@ fn report_invalid_exclusion(exclusion: &crate::parser::TargetExclusion, rule_id:
 }
 
 /// The `ctl:ruleRemoveTargetById` / `ctl:ruleRemoveTargetByTag` actions whose
-/// target selects keys with a regular expression that does not compile, as
-/// `directive=selector;target` with the expression's error.
-fn invalid_control_target_regexes(actions: &[crate::parser::Action]) -> Vec<(String, String)> {
+/// target can name no value of a rule, as `directive=selector;target` with the
+/// reason.
+///
+/// ModSecurity v3 compares the target as written with each value's
+/// `COLLECTION:key` (`RuleWithOperator::evaluate`, `src/rule_with_operator.cc`),
+/// so a target that is no variable, selects keys with a regular expression or
+/// lists several targets takes nothing out there either; here such a target is
+/// refused (`target_matches_resolved` in `src/engine/control.rs`).
+fn ineffective_control_targets(actions: &[crate::parser::Action]) -> Vec<(String, String)> {
     use super::control::CtlDirective;
     let mut found = Vec::new();
     for action in actions {
@@ -836,17 +842,25 @@ fn invalid_control_target_regexes(actions: &[crate::parser::Action]) -> Vec<(Str
             }
             _ => continue,
         };
-        let Ok(spec) = crate::parser::parse_single_variable(&target) else {
-            continue;
+        let reason = match crate::parser::parse_single_variable(&target) {
+            Err(_) => "the target is not a variable this engine knows".to_string(),
+            Ok(spec) => match &spec.selection {
+                Some(Selection::Regex(re)) => match re.error() {
+                    Some(error) => format!(
+                        "the target selects keys with a regular expression that \
+                         does not compile: {error}"
+                    ),
+                    None => "the target selects keys with a regular expression, \
+                             which a ctl: target exclusion does not take"
+                        .to_string(),
+                },
+                Some(Selection::Key(key)) if key.contains('|') => {
+                    "the target is a list; a ctl: target exclusion names one target".to_string()
+                }
+                _ => continue,
+            },
         };
-        if let Some(Selection::Regex(re)) = &spec.selection {
-            if let Some(error) = re.error() {
-                found.push((
-                    format!("{directive}={selector};{target}"),
-                    error.to_string(),
-                ));
-            }
-        }
+        found.push((format!("{directive}={selector};{target}"), reason));
     }
     found
 }
@@ -973,7 +987,7 @@ fn report_unresolvable_operands(seen: &BTreeMap<String, usize>) {
 fn report_unsupported_controls(directives: &[Directive]) {
     let mut seen: std::collections::BTreeMap<String, (&'static str, usize)> =
         std::collections::BTreeMap::new();
-    let mut invalid_targets: std::collections::BTreeMap<String, (String, usize)> =
+    let mut ineffective_targets: std::collections::BTreeMap<String, (String, usize)> =
         std::collections::BTreeMap::new();
 
     for directive in directives {
@@ -991,19 +1005,18 @@ fn report_unsupported_controls(directives: &[Directive]) {
             let entry = seen.entry(key).or_insert((reason, 0));
             entry.1 += 1;
         }
-        for (spec, error) in invalid_control_target_regexes(actions) {
-            let entry = invalid_targets.entry(spec).or_insert((error, 0));
+        for (spec, reason) in ineffective_control_targets(actions) {
+            let entry = ineffective_targets.entry(spec).or_insert((reason, 0));
             entry.1 += 1;
         }
     }
 
-    for (spec, (error, count)) in invalid_targets {
+    for (spec, (reason, count)) in ineffective_targets {
         tracing::warn!(
             directive = %spec,
             rules_affected = count,
-            error = %error,
-            "ctl: target exclusion selects keys with a regular expression that \
-             does not compile and will leave nothing out"
+            reason = %reason,
+            "ctl: target exclusion will leave nothing out"
         );
     }
 

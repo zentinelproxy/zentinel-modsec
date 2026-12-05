@@ -401,7 +401,9 @@ impl TransactionControls {
     ///
     /// Uses the same parser as rule variables so collection names round-trip:
     /// SecLang writes `REQUEST_HEADERS` where the enum variant renders as
-    /// `RequestHeaders`. An unparseable target is reported once and dropped.
+    /// `RequestHeaders`. An unparseable target is dropped; the ruleset
+    /// compiler warned about it once, at load time, so it is recorded at debug
+    /// level only, as for [`CtlDirective::Unsupported`].
     fn parse_target(
         &mut self,
         directive: &str,
@@ -413,7 +415,7 @@ impl TransactionControls {
             Err(_) => {
                 let key = format!("{directive}={selector};{target}");
                 if self.reported.insert(key) {
-                    tracing::warn!(
+                    tracing::debug!(
                         directive = %directive,
                         selector = %selector,
                         target = %target,

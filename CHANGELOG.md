@@ -9,6 +9,10 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 ## [Unreleased]
 
+### Changed
+
+- `SecRuleUpdateTargetByTag` appends or excludes targets of every rule carrying the tag, compared exactly, as in ModSecurity v3. It was skipped as an unknown directive, and no longer reaches `ParserHost::unknown_directive`. A replaced target, which v3 does not accept here, is reported and the directive skipped. These directives usually carry exclusions such as `!ARGS:password`, so a ruleset that already used them inspects less after upgrading.
+
 ## [0.15.0] - 2026-12-05
 
 CRS conformance: 5,060 of 5,184 runnable cases, unchanged. Read **Changed** before

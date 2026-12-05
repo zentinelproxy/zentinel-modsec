@@ -197,7 +197,7 @@ lists the other changes in 0.7.0.
 `@endsWith`, `@streq`, `@within`, `@eq`, `@ne`, `@gt`, `@ge`, `@lt`, `@le`,
 `@detectSQLi`, `@detectXSS`, `@ipMatch`, `@ipMatchFromFile`,
 `@validateUrlEncoding`, `@validateUtf8Encoding`, `@validateByteRange`,
-`@unconditionalMatch`, `@noMatch`. `@containsWord` and `@strmatch` are
+`@unconditionalMatch`, `@noMatch`, `@containsWord`. `@strmatch` is
 approximated by `@contains`.
 
 These parse but **never match**: `@verifyCC`, `@verifySSN`, `@verifyCPF`,

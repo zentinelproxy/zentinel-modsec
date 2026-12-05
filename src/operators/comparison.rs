@@ -30,6 +30,50 @@ impl Operator for ContainsOperator {
     }
 }
 
+/// ContainsWord operator (@containsWord): the argument where no ASCII
+/// letter adjoins it, compared case-sensitively, as ModSecurity v3 finds a
+/// word (operators/contains_word.cc:26-74).
+pub(super) struct ContainsWordOperator {
+    word: String,
+}
+
+impl ContainsWordOperator {
+    /// Create the operator from its SecLang argument.
+    pub(super) fn new(word: &str) -> Self {
+        Self {
+            word: word.to_string(),
+        }
+    }
+}
+
+impl Operator for ContainsWordOperator {
+    fn execute(&self, value: &str) -> OperatorResult {
+        if self.word.is_empty() {
+            return OperatorResult::matched(String::new());
+        }
+        // v3 tests the neighboring bytes only for an ASCII letter; any
+        // other byte, a digit, `_` or one of a multi-byte character among
+        // them, is a boundary.
+        let bytes = value.as_bytes();
+        let is_letter = |i: usize| bytes.get(i).is_some_and(u8::is_ascii_alphabetic);
+        // After a rejected occurrence v3 searches on from the next byte
+        // (`str.find(paramTarget, pos + 1)`), so an overlapping one counts.
+        let mut start = 0;
+        while let Some(offset) = value[start..].find(self.word.as_str()) {
+            let pos = start + offset;
+            if (pos == 0 || !is_letter(pos - 1)) && !is_letter(pos + self.word.len()) {
+                return OperatorResult::matched(self.word.clone());
+            }
+            start = pos + value[pos..].chars().next().map_or(1, char::len_utf8);
+        }
+        OperatorResult::no_match()
+    }
+
+    fn name(&self) -> &'static str {
+        "containsWord"
+    }
+}
+
 /// BeginsWith operator (@beginsWith).
 pub struct BeginsWithOperator {
     prefix: String,

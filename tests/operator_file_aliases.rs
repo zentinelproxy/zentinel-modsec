@@ -1,6 +1,8 @@
 //! `@pmf` is ModSecurity's alias for `@pmFromFile`, and `@ipMatchF` for
 //! `@ipMatchFromFile`. Both aliases must load their argument as a file.
 
+mod common;
+
 use zentinel_modsec::ModSecurity;
 
 fn denied_by(rules: &str, uri: &str, client: Option<&str>) -> bool {
@@ -101,4 +103,23 @@ fn a_phrase_file_without_phrases_loads_and_matches_nothing() {
         let negated = rules.replace(&format!("\"{op}"), &format!("\"!{op}"));
         assert!(denied_by(&negated, "/?q=x", None), "!{op}");
     }
+}
+
+#[test]
+fn a_phrase_file_without_phrases_is_reported_at_load() {
+    let dir = tempfile::tempdir().unwrap();
+    let empty = dir.path().join("empty.txt");
+    std::fs::write(&empty, "# filled at deployment\n").unwrap();
+    let (_d, filled) = phrase_file();
+    let rules = format!(
+        "SecRuleEngine On\n\
+         SecRule ARGS \"@pmFromFile {}\" \"id:21,phase:2,deny\"\n\
+         SecRule ARGS \"@pmf {filled}\" \"id:22,phase:2,deny\"\n",
+        empty.display()
+    );
+    let (msc, log) = common::capture_log(|| ModSecurity::from_string(&rules));
+    msc.expect("an empty phrase file loads");
+    assert_eq!(log.matches("holds no phrase").count(), 1, "{log}");
+    assert!(log.contains("rule_id=21"), "{log}");
+    assert!(log.contains(&empty.display().to_string()), "{log}");
 }

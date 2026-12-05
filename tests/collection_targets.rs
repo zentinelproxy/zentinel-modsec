@@ -108,7 +108,7 @@ fn tx_keys_are_matched_case_insensitively_and_listed_lowercased() {
     assert_eq!(resolved("TX:missing"), "");
     assert_eq!(resolved("TX:/^al/"), "TX:alpha=1;TX:alps=3;");
     assert_eq!(resolved("TX:/^Al/"), "TX:alpha=1;TX:alps=3;");
-    assert_eq!(resolved("&TX:/^al/"), "&Tx=2;");
+    assert_eq!(resolved("&TX:/^al/"), "TX:regex(^al)=2;");
 }
 
 #[test]

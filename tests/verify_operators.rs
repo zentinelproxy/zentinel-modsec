@@ -1,11 +1,12 @@
-//! `@verifyCC` and `@verifySSN` find a number as ModSecurity v3 does: the
+//! `@verifyCC`, `@verifySSN` and `@verifyCPF` find a number as ModSecurity
+//! v3 does: the
 //! argument is a regular expression that finds candidates, and the first
 //! candidate that passes the operator's check is the match. With `capture`
 //! it is `TX:0`.
 
 mod common;
 
-use zentinel_modsec::operators::{Operator, VerifySsnOperator};
+use zentinel_modsec::operators::{Operator, VerifyCpfOperator, VerifySsnOperator};
 use zentinel_modsec::ModSecurity;
 
 /// Whether `@<operator> <pattern>` matches the argument `a=<value>`, and
@@ -283,8 +284,75 @@ fn a_negated_verify_ssn_matches_a_value_without_an_ssn() {
     }
 }
 
+// @verifyCPF (src/operators/verify_cpf.cc): candidates are found as for
+// @verifySSN. A candidate passes when its first eleven digits are not one
+// of v3's list of placeholder numbers and end in the two check digits of
+// the first nine.
+
+fn verify_cpf(pattern: &str, value: &str) -> (bool, Option<String>) {
+    run("verifyCPF", pattern, value)
+}
+
+const CPF: &str = r"\d{3}\.?\d{3}\.?\d{3}-?\d{2}";
+
+#[test]
+fn a_valid_cpf_matches_with_or_without_separators() {
+    for cpf in [
+        "529.982.247-25",
+        "52998224725",
+        "111.444.777-35",
+        "390.533.447-05",
+        "123.456.789-09",
+        "000.000.001-91",
+    ] {
+        assert_eq!(verify_cpf(CPF, cpf), (true, Some(cpf.to_owned())), "{cpf}");
+    }
+}
+
+#[test]
+fn a_cpf_v3_rules_out_does_not_match() {
+    for cpf in [
+        "529.982.247-26", // second check digit
+        "529.982.247-15", // first check digit
+        "111.111.111-11", // placeholders
+        "000.000.000-00",
+        "012.345.678-90",
+        "529.982.247",
+        "",
+    ] {
+        assert_eq!(verify_cpf(CPF, cpf), (false, None), "{cpf}");
+    }
+}
+
+#[test]
+fn a_cpf_candidate_is_read_from_its_first_eleven_digits() {
+    // Digits after the eleventh are not read
+    assert_eq!(
+        verify_cpf(r"\b\d{11,14}\b", "52998224725999"),
+        (true, Some("52998224725999".to_owned()))
+    );
+}
+
+#[test]
+fn the_last_cpf_match_is_checked_first() {
+    assert_eq!(
+        verify_cpf(CPF, "529.982.247-25,111.444.777-35"),
+        (true, Some("111.444.777-35".to_owned()))
+    );
+}
+
+#[test]
+fn a_large_value_is_searched_for_a_cpf_in_reasonable_time() {
+    for pattern in with_assertions_that_read_back(CPF) {
+        for value in large_values_without_a_number() {
+            let operator = VerifyCpfOperator::new(&pattern).unwrap();
+            assert!(finds_nothing_within(operator, value, LIMIT), "{pattern}");
+        }
+    }
+}
+
 /// The operators this file covers
-const OPERATORS: &[&str] = &["verifyCC", "verifySSN"];
+const OPERATORS: &[&str] = &["verifyCC", "verifySSN", "verifyCPF"];
 
 #[test]
 fn a_pattern_the_engine_cannot_compile_is_reported_and_never_matches() {

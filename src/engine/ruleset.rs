@@ -1267,7 +1267,10 @@ fn compile_operator_reporting(
         Err(e)
             if matches!(
                 spec.name,
-                OperatorName::Rx | OperatorName::VerifyCc | OperatorName::VerifySsn
+                OperatorName::Rx
+                    | OperatorName::VerifyCc
+                    | OperatorName::VerifySsn
+                    | OperatorName::VerifyCpf
             ) =>
         {
             tracing::error!(

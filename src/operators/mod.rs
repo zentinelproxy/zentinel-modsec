@@ -17,7 +17,7 @@ pub use network::IpMatchOperator;
 pub use pattern::{PmOperator, RxOperator};
 pub use traits::{Operator, OperatorResult};
 pub use validation::{ValidateUrlEncodingOperator, ValidateUtf8EncodingOperator};
-pub use verify::{VerifyCcOperator, VerifySsnOperator};
+pub use verify::{VerifyCcOperator, VerifyCpfOperator, VerifySsnOperator};
 
 use crate::error::Result;
 use crate::parser::{OperatorName, OperatorSpec};
@@ -71,8 +71,8 @@ pub fn compile_operator(spec: &OperatorSpec) -> Result<Arc<dyn Operator>> {
         }
         OperatorName::VerifyCc => Ok(Arc::new(VerifyCcOperator::new(argument)?)),
         OperatorName::VerifySsn => Ok(Arc::new(VerifySsnOperator::new(argument)?)),
+        OperatorName::VerifyCpf => Ok(Arc::new(VerifyCpfOperator::new(argument)?)),
         // Placeholder operators - acknowledge but don't match
-        OperatorName::VerifyCpf => Ok(Arc::new(NoMatchOperator)),
         OperatorName::ValidateHash | OperatorName::ValidateDtd | OperatorName::ValidateSchema => {
             Ok(Arc::new(NoMatchOperator))
         }

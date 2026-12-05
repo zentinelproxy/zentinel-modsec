@@ -1,4 +1,4 @@
-//! Data verification operators (@verifyCC, @verifySSN).
+//! Data verification operators (@verifyCC, @verifySSN, @verifyCPF).
 //!
 //! Each takes a regular expression that finds candidates in the value, and
 //! matches with the first candidate that passes its check, as ModSecurity v3
@@ -77,6 +77,31 @@ impl Operator for VerifySsnOperator {
 
     fn name(&self) -> &'static str {
         "verifySSN"
+    }
+}
+
+/// Brazilian CPF number operator (`@verifyCPF`), after `VerifyCPF` in v3's
+/// operators/verify_cpf.cc.
+pub struct VerifyCpfOperator {
+    candidates: SuffixCandidates,
+}
+
+impl VerifyCpfOperator {
+    /// Create the operator, compiling the pattern that finds candidates.
+    pub fn new(pattern: &str) -> Result<Self> {
+        Ok(Self {
+            candidates: SuffixCandidates::new(pattern)?,
+        })
+    }
+}
+
+impl Operator for VerifyCpfOperator {
+    fn execute(&self, value: &str) -> OperatorResult {
+        self.candidates.first_passing(value, cpf_verify)
+    }
+
+    fn name(&self) -> &'static str {
+        "verifyCPF"
     }
 }
 
@@ -398,6 +423,57 @@ fn ssn_verify(number: &[u8]) -> bool {
     area != 0 && group != 0 && serial != 0 && area < 740 && area != 666
 }
 
+/// Numbers `VerifyCPF` rejects although their check digits hold
+/// (`bad_cpf` in v3's operators/verify_cpf.h).
+const PLACEHOLDER_CPFS: [&[u8; 11]; 11] = [
+    b"00000000000",
+    b"01234567890",
+    b"11111111111",
+    b"22222222222",
+    b"33333333333",
+    b"44444444444",
+    b"55555555555",
+    b"66666666666",
+    b"77777777777",
+    b"88888888888",
+    b"99999999999",
+];
+
+/// Whether `number` holds a CPF (`VerifyCPF::verify`): its first eleven
+/// digits, any other byte skipped and any later digit ignored, are no
+/// placeholder and end in the two check digits of the ones before. v3
+/// reads the candidate as a C string, so a NUL byte ends it.
+fn cpf_verify(number: &[u8]) -> bool {
+    let mut cpf = [0u8; 11];
+    let mut count = 0;
+    let digits = number
+        .iter()
+        .take_while(|&&b| b != 0)
+        .filter(|b| b.is_ascii_digit());
+    for (slot, &digit) in cpf.iter_mut().zip(digits) {
+        *slot = digit;
+        count += 1;
+    }
+    if count != cpf.len() || PLACEHOLDER_CPFS.contains(&&cpf) {
+        return false;
+    }
+    let cpf = cpf.map(|digit| digit - b'0');
+    // Each digit weighted by its distance from the end, plus two: modulo 11,
+    // a remainder below 2 gives check digit 0 and any other 11 less it
+    let check_digit = |digits: &[u8]| {
+        let sum: usize = digits
+            .iter()
+            .enumerate()
+            .map(|(i, &digit)| usize::from(digit) * (digits.len() + 1 - i))
+            .sum();
+        match sum % 11 {
+            0 | 1 => 0,
+            remainder => (11 - remainder) as u8,
+        }
+    };
+    cpf[9] == check_digit(&cpf[..9]) && cpf[10] == check_digit(&cpf[..10])
+}
+
 /// The Luhn check over the digits of `number`, any other byte skipped
 /// (`VerifyCC::luhnVerify`). No digit at all fails.
 fn luhn_verify(number: &[u8]) -> bool {
@@ -448,6 +524,20 @@ mod tests {
         assert!(!ssn_verify(b"666123456"));
         assert!(!ssn_verify(b"740123456"));
         assert!(ssn_verify(b"739123456"));
+    }
+
+    #[test]
+    fn cpf_rules() {
+        assert!(cpf_verify(b"529.982.247-25"));
+        assert!(cpf_verify(b"52998224725"));
+        assert!(cpf_verify(b"5299822472599"));
+        assert!(!cpf_verify(b"52998224726"));
+        assert!(!cpf_verify(b"5299822472"));
+        assert!(!cpf_verify(b"11111111111"));
+        assert!(!cpf_verify(b"01234567890"));
+        // A NUL ends the candidate
+        assert!(!cpf_verify(b"529982247\x0025"));
+        assert!(cpf_verify(b"52998224725\x00"));
     }
 
     #[test]
@@ -549,6 +639,7 @@ mod tests {
     fn searching_each_offset_once_finds_what_each_suffix_finds() {
         let checks = [
             ("ssn", ssn_verify as fn(&[u8]) -> bool),
+            ("cpf", cpf_verify),
             ("ends in 7", |c| c.last() == Some(&b'7')),
             ("odd length", |c| c.len() % 2 == 1),
         ];
@@ -557,6 +648,7 @@ mod tests {
         let patterns = [
             r"\d{3}-?\d{2}-?\d{4}",
             r"(\d{3})-?(\d{2})-?(\d{4})",
+            r"\d{3}\.?\d{3}\.?\d{3}-?\d{2}",
             r"\d+",
             r"\d{2,5}",
             r"(\d)?\d{2}",

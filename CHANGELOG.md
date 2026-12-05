@@ -12,13 +12,16 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 Read **Changed** before upgrading: `SecRuleUpdateActionById`, which was ignored,
 now takes effect, and an update without a disruptive action turns off the
 blocking of the rule it names; `^` and `$` in `@rx` and in regex key selections
-now match at every line of a value, not only at its ends.
+now match at every line of a value, not only at its ends; `compile_operator`
+returns an error for a malformed `@validateByteRange` entry, and entries such as
+`48-57abc` are now read as ranges.
 
 ### Changed
 
 - `SecRuleUpdateActionById` runs its actions with the rule it names, wherever it is written, as in ModSecurity v3. It was skipped as an unknown directive, and no longer reaches `ParserHost::unknown_directive`. Its transformations follow the rule's own; any other action replaces the rule's disruptive action, so an update with no disruptive action leaves the rule without one, as in v3: a tuning line such as `SecRuleUpdateActionById 949110 "nolog"` (or `status:403`, `msg:'...'`, `setvar:...`) did nothing before and now stops CRS's rule 949110 from blocking. Loading warns, naming the rule, when an update takes away a `deny`, `drop`, `redirect` or `block`, the rule's own or one inherited from `SecDefaultAction`, also through a `block` in the update that resolves to `pass` as in CRS's anomaly scoring mode, and when an update names an ID no rule has. The rule's own `msg`, `severity`, `logdata`, `status` and `log` win over the update's, tags are added, and `setvar` runs once the rule's chain has matched. `id`, `phase` and the other actions that configure a rule are ignored with a warning. v3 takes one ID, so `100-200` updates rule 100 only, with a warning; an ID or action list v3 rejects is skipped with a warning.
 - `@rx` matches with PCRE's MULTILINE flag, as ModSecurity v3 compiles it: `^` and `$` match at the start and end of every line of a value, not only of the whole value. `@rx ^foo` now matches `bar\nfoo`. `\A` and `\z` still anchor to the whole value, and, as in PCRE, `^` does not match after a line feed that ends the value.
 - Regular-expression key selections (`ARGS:/.../`, `TX:/.../`, `!ARGS:/.../`) match with DOTALL and MULTILINE, as v3's `Utils::Regex` does: `.` matches a newline in a key, and `^` and `$` match at each of its lines.
+- `compile_operator` returns an error for a `@validateByteRange` entry ModSecurity v3 rejects (`256`, `1-`, `x`, `5-2`, an empty entry), as `ValidateByteRangeOperator::try_new` does; `new` skips it. A rule file with one still loads: the entry is reported at load, naming the rule and the entry, and skipped as before, where v3 fails the rule. An argument expanded from a macro with a rejected entry leaves the rule unmatched, as an `@rx` pattern that does not compile does. An entry v3 reads with text after its digits (`48-57abc`, ` 65 - 90`, `1-2-3`) is read as v3 reads it, as 48-57, 65-90 and 1-2; it was skipped, so a byte in such a range no longer makes the rule match.
 
 ### Added
 

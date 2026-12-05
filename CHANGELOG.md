@@ -59,6 +59,7 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 ### Fixed
 
 - `setsid`, `setuid`, `deprecatevar`, `exec`, `append` and `prepend` parse to their own `DataAction`, and `proxy`, `pause` and `xmlns` are left out of the rule's actions. They were parsed as `noauditlog`, which replaced an `auditlog` of the same rule. None of them is executed, as before, and each is now warned about at load.
+- A chain is one rule for `skip` and for `ctl:ruleRemoveById`/`ctl:ruleRemoveByTag`, as in ModSecurity v3. `skip` passed over the starter alone and ran its links as rules of their own, and a link carrying a removed tag was dropped from a running chain, which then took the next rule for its link.
 
 ## [0.14.2] - 2026-12-03
 

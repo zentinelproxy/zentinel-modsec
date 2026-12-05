@@ -738,10 +738,15 @@ impl Transaction {
         let mut matches = Vec::new();
         let mut idx = start;
         while idx < rules.len() {
-            // Handle skip
+            // Handle skip. A chain is one rule, as in ModSecurity v3, whose
+            // links are children of their starter: its links are passed over
+            // with it.
             if skip_count > 0 {
                 skip_count -= 1;
                 idx += 1;
+                while idx < rules.len() && rules[idx - 1].is_chain {
+                    idx += 1;
+                }
                 continue;
             }
 
@@ -774,9 +779,11 @@ impl Transaction {
             // ctl:ruleRemoveById or ctl:ruleRemoveByTag excluded this rule for
             // this transaction. Skip it as though it were not in the ruleset --
             // including its chain links, which cannot fire without their
-            // starter.
-            if self.controls.is_rule_removed(rule.id.as_deref())
-                || self.controls.is_rule_removed_by_tag(rule.tags())
+            // starter. A removal selects a chain by its starter: the id or a
+            // tag of a link takes nothing out of a chain that is running.
+            if !chain_state.in_chain
+                && (self.controls.is_rule_removed(rule.id.as_deref())
+                    || self.controls.is_rule_removed_by_tag(rule.tags()))
             {
                 if rule.is_chain {
                     chain_state.reset();

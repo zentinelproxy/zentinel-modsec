@@ -94,6 +94,31 @@ SecRule REQUEST_URI "@contains /" "id:2,phase:1,deny,chain,tag:'OWASP_CRS'"
 }
 
 #[test]
+fn remove_by_tag_selects_a_chain_by_its_starter() {
+    // ModSecurity v3 holds a chain's links inside its starter
+    // (src/parser/driver.cc:91-93), and a removal is checked only for the
+    // rules of the phase (src/rules_set.cc:191-214): a link carrying the
+    // removed tag stays in its chain, and the rule after the chain is not
+    // taken for a link.
+    let rules = r#"
+SecRuleEngine On
+SecAction "id:1,phase:1,pass,nolog,ctl:ruleRemoveByTag=amber"
+SecRule REQUEST_METHOD "@streq GET" "id:2,phase:1,pass,chain"
+    SecRule REQUEST_METHOD "@streq GET" "tag:amber,setvar:tx.finished=1"
+SecAction "id:3,phase:1,pass,setvar:tx.after=1"
+SecAction "id:4,phase:1,pass,tag:amber"
+"#;
+    let msc = engine(rules);
+    let mut tx = msc.new_transaction();
+    tx.process_uri("/", "GET", "HTTP/1.1").unwrap();
+    tx.process_request_headers().unwrap();
+    assert_eq!(tx.matched_rules(), ["1", "2", "3"]);
+    use zentinel_modsec::variables::Collection;
+    assert!(tx.tx().get("finished").is_some());
+    assert!(tx.tx().get("after").is_some());
+}
+
+#[test]
 fn remove_by_tag_is_per_transaction() {
     // The removal must not leak into the next transaction on the same engine.
     let msc = engine(

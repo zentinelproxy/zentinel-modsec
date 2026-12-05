@@ -189,3 +189,19 @@ fn a_setvar_name_with_a_macro_makes_one_variable_per_match() {
     assert_eq!(tx_var(&tx, "score"), "-");
     assert_eq!(tx_var(&tx, "header_name_80_range"), "/range/");
 }
+
+#[test]
+fn skip_passes_over_a_chain_as_one_rule() {
+    // ModSecurity v3 holds a chain's links inside its starter
+    // (src/parser/driver.cc:91-93), so `skip` counts the chain once
+    // (src/rules_set.cc:157-161) and none of its links runs.
+    let rules = "SecRuleEngine On\n\
+        SecAction \"id:1,phase:1,pass,skip:1\"\n\
+        SecRule REQUEST_METHOD \"@streq GET\" \"id:2,phase:1,pass,chain\"\n\
+        SecRule REQUEST_METHOD \"@streq GET\" \"setvar:'tx.skipped_chain=1'\"\n\
+        SecAction \"id:3,phase:1,pass,setvar:'tx.after=1'\"";
+    let tx = run(rules, "/");
+    assert_eq!(tx.matched_rules(), ["1", "3"]);
+    assert_eq!(tx_var(&tx, "skipped_chain"), "-");
+    assert_eq!(tx_var(&tx, "after"), "1");
+}

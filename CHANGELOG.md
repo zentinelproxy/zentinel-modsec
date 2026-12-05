@@ -14,6 +14,10 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 - Accept request and response header bytes through the transaction API, retaining invalid UTF-8 for byte-aware operators.
 - Expose transaction-local audit mode and audit-part changes to embedding applications that write audit logs.
 
+### Fixed
+
+- `t:urlDecodeUni` copies only the `%u` of an invalid or truncated `%uXXXX` escape and goes on decoding at the character after it, as v3 does. It copied up to four characters after the `%u` as they were, so a `+` or a valid escape among them stayed encoded.
+
 ## [0.14.2] - 2026-12-03
 
 CRS conformance: 5,060 of 5,184 runnable cases, unchanged.

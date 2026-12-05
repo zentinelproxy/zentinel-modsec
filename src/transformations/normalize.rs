@@ -533,7 +533,7 @@ pub struct SqlHexDecode;
 impl Transformation for SqlHexDecode {
     fn transform<'a>(&self, input: &'a str) -> Cow<'a, str> {
         // Decode SQL hex strings like 0x41424344 to ABCD
-        let mut result = String::new();
+        let mut result = Vec::with_capacity(input.len());
         let mut chars = input.chars().peekable();
         let mut modified = false;
 
@@ -552,18 +552,19 @@ impl Transformation for SqlHexDecode {
                 let mut i = 0;
                 while i + 1 < hex.len() {
                     if let Ok(byte) = u8::from_str_radix(&hex[i..i + 2], 16) {
-                        result.push(byte as char);
+                        // The byte itself, not the character of its number
+                        result.push(byte);
                     }
                     i += 2;
                 }
                 modified = true;
             } else {
-                result.push(c);
+                crate::bytes::push_char(&mut result, c);
             }
         }
 
         if modified {
-            Cow::Owned(result)
+            Cow::Owned(crate::bytes::text_from_vec(result))
         } else {
             Cow::Borrowed(input)
         }
@@ -793,6 +794,14 @@ impl Transformation for Sha256 {
 
 #[cfg(test)]
 mod tests {
+
+    /// `0xHH` is the byte, as v3 writes it (sql_hex_decode.cc:52), not the
+    /// Latin-1 character of that number.
+    #[test]
+    fn sql_hex_decode_writes_bytes() {
+        let out = SqlHexDecode.transform("0xff41 0xc3a9");
+        assert_eq!(&*crate::bytes::request_bytes(&out), b"\xffA \xc3\xa9");
+    }
 
     /// libmodsecurity v3's normalize_path_inplace, as ported
     #[test]

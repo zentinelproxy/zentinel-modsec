@@ -263,7 +263,7 @@ pub struct JsDecode;
 
 impl Transformation for JsDecode {
     fn transform<'a>(&self, input: &'a str) -> Cow<'a, str> {
-        let mut result = String::new();
+        let mut result = Vec::with_capacity(input.len());
         let mut chars = input.chars().peekable();
         let mut modified = false;
 
@@ -271,12 +271,12 @@ impl Transformation for JsDecode {
             if c == '\\' {
                 modified = true;
                 match chars.next() {
-                    Some('n') => result.push('\n'),
-                    Some('r') => result.push('\r'),
-                    Some('t') => result.push('\t'),
-                    Some('\\') => result.push('\\'),
-                    Some('"') => result.push('"'),
-                    Some('\'') => result.push('\''),
+                    Some('n') => result.push(b'\n'),
+                    Some('r') => result.push(b'\r'),
+                    Some('t') => result.push(b'\t'),
+                    Some('\\') => result.push(b'\\'),
+                    Some('"') => result.push(b'"'),
+                    Some('\'') => result.push(b'\''),
                     Some('x') => {
                         // \xHH
                         let mut hex = String::new();
@@ -286,11 +286,12 @@ impl Transformation for JsDecode {
                             }
                         }
                         if let Ok(byte) = u8::from_str_radix(&hex, 16) {
-                            result.push(byte as char);
+                            // The byte itself, not the character of its number
+                            result.push(byte);
                         } else {
-                            result.push('\\');
-                            result.push('x');
-                            result.push_str(&hex);
+                            result.push(b'\\');
+                            result.push(b'x');
+                            result.extend_from_slice(hex.as_bytes());
                         }
                     }
                     Some('u') => {
@@ -303,31 +304,31 @@ impl Transformation for JsDecode {
                         }
                         if let Ok(code) = u32::from_str_radix(&hex, 16) {
                             if let Some(decoded) = char::from_u32(code) {
-                                result.push(decoded);
+                                crate::bytes::push_code_point(&mut result, decoded);
                             } else {
-                                result.push('\\');
-                                result.push('u');
-                                result.push_str(&hex);
+                                result.push(b'\\');
+                                result.push(b'u');
+                                result.extend_from_slice(hex.as_bytes());
                             }
                         } else {
-                            result.push('\\');
-                            result.push('u');
-                            result.push_str(&hex);
+                            result.push(b'\\');
+                            result.push(b'u');
+                            result.extend_from_slice(hex.as_bytes());
                         }
                     }
                     Some(other) => {
-                        result.push('\\');
-                        result.push(other);
+                        result.push(b'\\');
+                        crate::bytes::push_char(&mut result, other);
                     }
-                    None => result.push('\\'),
+                    None => result.push(b'\\'),
                 }
             } else {
-                result.push(c);
+                crate::bytes::push_char(&mut result, c);
             }
         }
 
         if modified {
-            Cow::Owned(result)
+            Cow::Owned(crate::bytes::text_from_vec(result))
         } else {
             Cow::Borrowed(input)
         }
@@ -348,7 +349,7 @@ pub struct CssDecode;
 
 impl Transformation for CssDecode {
     fn transform<'a>(&self, input: &'a str) -> Cow<'a, str> {
-        let mut result = String::new();
+        let mut result = Vec::with_capacity(input.len());
         let mut chars = input.chars().peekable();
         let mut modified = false;
 
@@ -373,20 +374,20 @@ impl Transformation for CssDecode {
                 if !hex.is_empty() {
                     if let Ok(code) = u32::from_str_radix(&hex, 16) {
                         if let Some(decoded) = char::from_u32(code) {
-                            result.push(decoded);
+                            crate::bytes::push_code_point(&mut result, decoded);
                             continue;
                         }
                     }
                 }
-                result.push('\\');
-                result.push_str(&hex);
+                result.push(b'\\');
+                result.extend_from_slice(hex.as_bytes());
             } else {
-                result.push(c);
+                crate::bytes::push_char(&mut result, c);
             }
         }
 
         if modified {
-            Cow::Owned(result)
+            Cow::Owned(crate::bytes::text_from_vec(result))
         } else {
             Cow::Borrowed(input)
         }
@@ -502,5 +503,23 @@ mod tests {
         let t = JsDecode;
         assert_eq!(t.transform(r"\x3cscript\x3e"), "<script>");
         assert_eq!(t.transform(r"\u003c"), "<");
+    }
+
+    /// An escape below 256 is the byte of that number, as v3 writes it, not
+    /// the two bytes of the Latin-1 character; decoded bytes that form
+    /// UTF-8 are that text.
+    #[test]
+    fn escape_decoders_write_the_byte_an_escape_names() {
+        let bytes = |t: &dyn Transformation, input: &str| {
+            crate::bytes::request_bytes(&t.transform(input)).into_owned()
+        };
+        assert_eq!(bytes(&JsDecode, r"\xff\x00\u00e9"), b"\xff\0\xe9");
+        assert_eq!(JsDecode.transform(r"\xc3\xa9\u4f60"), "\u{e9}\u{4f60}");
+        assert_eq!(bytes(&CssDecode, r"\ff \0 \e9"), b"\xff\0\xe9");
+        assert_eq!(CssDecode.transform(r"\c3\a9"), "\u{e9}");
+        // A byte that was not UTF-8 in the input stays that byte
+        let raw = crate::bytes::text(b"\xff\\x41");
+        assert_eq!(bytes(&JsDecode, &raw), b"\xffA");
+        assert_eq!(bytes(&CssDecode, &raw), b"\xff\\x41");
     }
 }

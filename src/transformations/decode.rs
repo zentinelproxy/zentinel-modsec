@@ -55,10 +55,13 @@ fn url_decode(input: &str, unicode: bool) -> Option<String> {
                 let mut buf = [0u8; 4];
                 out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
                 changed = true;
+                i += 2 + digits.len();
             } else {
-                out.extend_from_slice(&b[i..i + 2 + digits.len()]);
+                // Invalid or truncated: v3 copies the `%u` and goes on
+                // decoding at the character after it
+                out.extend_from_slice(&b[i..i + 2]);
+                i += 2;
             }
-            i += 2 + digits.len();
             continue;
         }
         match (
@@ -387,6 +390,18 @@ mod tests {
         assert_eq!(UrlDecodeUni.transform("caf%c3%a9"), "caf\u{e9}");
         assert_eq!(UrlDecodeUni.transform("%u0041%u00"), "A%u00");
         assert_eq!(UrlDecode.transform("%u0041"), "%u0041");
+    }
+
+    #[test]
+    fn url_decode_reads_a_plus_as_a_space() {
+        let t = UrlDecode;
+        assert_eq!(t.transform("a+b%2Bc"), "a b+c");
+        assert_eq!(t.transform("%4+%+5%"), "%4 % 5%");
+        assert!(matches!(t.transform("a%zzb"), Cow::Borrowed(_)));
+        assert!(!t.leaves_unchanged("a+b"));
+        // What does not decode to UTF-8 is kept as the byte it is.
+        let out = t.transform("%FF+");
+        assert_eq!(&*crate::bytes::request_bytes(&out), b"\xff ");
     }
 
     #[test]

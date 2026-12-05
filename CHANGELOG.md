@@ -15,6 +15,10 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 - Expose transaction-local audit mode and audit-part changes to embedding applications that write audit logs.
 - `MULTIPART_NAME`, `MULTIPART_FILENAME` and `MULTIPART_DUPLICATE_PART_HEADER`, as in ModSecurity v3. Rules naming them no longer fail to load.
 
+### Fixed
+
+- `RESPONSE_HEADERS_NAMES` resolves to the response header names; it was parsed but matched nothing.
+
 ## [0.14.2] - 2026-12-03
 
 CRS conformance: 5,060 of 5,184 runnable cases, unchanged.

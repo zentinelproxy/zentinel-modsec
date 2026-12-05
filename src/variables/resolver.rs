@@ -486,6 +486,12 @@ impl<'a> VariableResolver<'a> {
                 selection,
                 true,
             ),
+            VariableName::ResponseHeadersNames => visit_names(
+                visit,
+                &[&response.headers],
+                "RESPONSE_HEADERS_NAMES",
+                selection,
+            ),
 
             // TX collection
             VariableName::Xml => self.visit_xml(selection, visit),

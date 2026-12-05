@@ -83,7 +83,9 @@ impl Transformation for UrlEncode {
     }
 }
 
-/// MD5 hash transformation.
+/// MD5 hash transformation: the raw 16-byte digest, as v3's `t:md5`
+/// (md5.cc, utils/sha1.h `digestReplace`). Bytes that are not UTF-8 are kept
+/// as themselves (crate::bytes); `t:hexEncode` after it gives the hex.
 pub struct Md5;
 
 impl Transformation for Md5 {
@@ -92,7 +94,7 @@ impl Transformation for Md5 {
         let mut hasher = Md5Hasher::new();
         hasher.update(crate::bytes::request_bytes(input));
         let result = hasher.finalize();
-        Cow::Owned(format!("{:x}", result))
+        Cow::Owned(crate::bytes::text(&result))
     }
 
     fn name(&self) -> &'static str {
@@ -100,7 +102,8 @@ impl Transformation for Md5 {
     }
 }
 
-/// SHA1 hash transformation.
+/// SHA1 hash transformation: the raw 20-byte digest, as v3's `t:sha1`
+/// (sha1.cc, utils/sha1.h `digestReplace`), like `t:md5`.
 pub struct Sha1;
 
 impl Transformation for Sha1 {
@@ -109,7 +112,7 @@ impl Transformation for Sha1 {
         let mut hasher = Sha1Hasher::new();
         hasher.update(crate::bytes::request_bytes(input));
         let result = hasher.finalize();
-        Cow::Owned(format!("{:x}", result))
+        Cow::Owned(crate::bytes::text(&result))
     }
 
     fn name(&self) -> &'static str {
@@ -144,19 +147,23 @@ mod tests {
         }
     }
 
+    /// v3 replaces the value with the raw digest (md5.cc, sha1.cc,
+    /// utils/sha1.h `digestReplace`); CRS chains `t:hexEncode` for the hex.
     #[test]
-    fn test_md5() {
-        let t = Md5;
-        // MD5 of "hello"
-        assert_eq!(t.transform("hello"), "5d41402abc4b2a76b9719d911017c592");
-    }
-
-    #[test]
-    fn test_sha1() {
-        let t = Sha1;
-        // SHA1 of "hello"
+    fn digests_are_the_raw_bytes() {
+        let md5 = Md5.transform("hello");
         assert_eq!(
-            t.transform("hello"),
+            &*crate::bytes::request_bytes(&md5),
+            hex::decode("5d41402abc4b2a76b9719d911017c592").unwrap()
+        );
+        assert_eq!(
+            HexEncode.transform(&md5),
+            "5d41402abc4b2a76b9719d911017c592"
+        );
+        let sha1 = Sha1.transform("hello");
+        assert_eq!(crate::bytes::request_bytes(&sha1).len(), 20);
+        assert_eq!(
+            HexEncode.transform(&sha1),
             "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d"
         );
     }
@@ -173,9 +180,12 @@ mod tests {
         assert_eq!(Base64Encode.transform(&raw), "/wCA");
         assert_eq!(HexEncode.transform(&raw), "ff0080");
         assert_eq!(UrlEncode.transform(&raw), "%ff%00%80");
-        assert_eq!(Md5.transform(&raw), "60cdccd4000580a3c394b8ad6ea9b899");
         assert_eq!(
-            Sha1.transform(&raw),
+            HexEncode.transform(&Md5.transform(&raw)),
+            "60cdccd4000580a3c394b8ad6ea9b899"
+        );
+        assert_eq!(
+            HexEncode.transform(&Sha1.transform(&raw)),
             "5b101b10a702a5f4c07341f584b73626276251ac"
         );
         assert_eq!(

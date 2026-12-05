@@ -92,6 +92,26 @@ pub(crate) fn request_bytes(s: &str) -> Cow<'_, [u8]> {
     Cow::Owned(out)
 }
 
+/// Append `c` to bytes a decoder builds: its UTF-8, or for a stand-in the
+/// byte it stands for.
+#[inline]
+pub(crate) fn push_char(out: &mut Vec<u8>, c: char) {
+    match raw_byte(c) {
+        Some(byte) => out.push(byte),
+        None => out.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes()),
+    }
+}
+
+/// Append a code point a decoder decoded. One below 256 is the byte of that
+/// value, as a `%XX` or `\xHH` escape is; any other is the character.
+#[inline]
+pub(crate) fn push_code_point(out: &mut Vec<u8>, decoded: char) {
+    match u8::try_from(u32::from(decoded)) {
+        Ok(byte) => out.push(byte),
+        Err(_) => out.extend_from_slice(decoded.encode_utf8(&mut [0; 4]).as_bytes()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

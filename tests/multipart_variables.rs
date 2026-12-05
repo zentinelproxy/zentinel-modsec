@@ -1,6 +1,7 @@
 //! The variables the multipart body processor fills besides `ARGS_POST`,
-//! `FILES` and `MULTIPART_PART_HEADERS`: the part names and filenames, and
-//! the duplicate part header flag.
+//! `FILES` and `MULTIPART_PART_HEADERS`: the part names and filenames, the
+//! charset and language of an extended (`filename*`) filename, and the
+//! duplicate part header flag.
 
 use zentinel_modsec::ModSecurity;
 
@@ -90,4 +91,71 @@ fn an_extended_filename_is_decoded_and_a_quoted_one_is_a_body_error() {
         "abc",
     );
     assert_eq!(matched(&rules, &input), ["200002"]);
+}
+
+/// ModSecurity v3 (`request_body_processor/multipart.cc`,
+/// `parse_content_disposition`) keys `MULTIPART_FILENAME_CHARSET` and
+/// `MULTIPART_FILENAME_LANGUAGE` by part name, and sets them only when the
+/// part's filename comes from `filename*`, the language only when it is not
+/// empty.
+const EXTENDED: &str = r#"SecRule MULTIPART_FILENAME:f "@streq my file;.txt" "id:1,phase:2,pass"
+SecRule FILES:f "@streq my file;.txt" "id:2,phase:2,pass"
+SecRule MULTIPART_FILENAME_CHARSET:f "@streq UTF-8" "id:3,phase:2,pass"
+SecRule MULTIPART_FILENAME_LANGUAGE:f "@streq en" "id:4,phase:2,pass"
+SecRule &MULTIPART_FILENAME_CHARSET "@eq 0" "id:5,phase:2,pass"
+SecRule &MULTIPART_FILENAME_LANGUAGE "@eq 0" "id:6,phase:2,pass"
+SecRule MULTIPART_FILENAME:f "@streq a.txt" "id:7,phase:2,pass""#;
+
+#[test]
+fn an_extended_filename_gives_its_charset_and_language_keyed_by_part_name() {
+    let rules = format!("{EXTENDED}\n{STRICT}");
+    let input = body(
+        r#"form-data; name="f"; filename="a.txt"; filename*=UTF-8'en'my%20file%3B.txt"#,
+        "abc",
+    );
+    assert_eq!(matched(&rules, &input), ["1", "2", "3", "4"]);
+    // The language is optional; an empty one is not set
+    let input = body(
+        r#"form-data; name="f"; filename*=UTF-8''my%20file%3b.txt"#,
+        "abc",
+    );
+    assert_eq!(matched(&rules, &input), ["1", "2", "3", "6"]);
+}
+
+#[test]
+fn a_plain_or_empty_extended_filename_sets_no_charset_or_language() {
+    let rules = format!("{EXTENDED}\n{STRICT}");
+    let input = body(r#"form-data; name="f"; filename="a.txt""#, "abc");
+    assert_eq!(matched(&rules, &input), ["5", "6", "7"]);
+    // An empty `filename*` value leaves the plain filename in place, and
+    // with it no charset or language
+    let input = body(
+        r#"form-data; name="f"; filename="a.txt"; filename*=UTF-8'en'"#,
+        "abc",
+    );
+    assert_eq!(matched(&rules, &input), ["5", "6", "7"]);
+}
+
+#[test]
+fn a_malformed_extended_filename_sets_no_charset_or_language() {
+    let rules = format!(
+        "{EXTENDED}\n{STRICT}\n\
+         SecRule MULTIPART_INVALID_QUOTING \"@eq 1\" \"id:8,phase:2,pass\""
+    );
+    // A bad percent escape (v3's -18) rejects the header
+    let input = body(
+        r#"form-data; name="f"; filename*=UTF-8'en'bad%G1.txt"#,
+        "abc",
+    );
+    assert_eq!(matched(&rules, &input), ["5", "6", "200002"]);
+    // As does an unknown parameter after a valid `filename*` (-11): v3 sets
+    // the charset and language only once the whole header has parsed
+    let input = body(
+        r#"form-data; name="f"; filename*=UTF-8'en'ok.txt; size=3"#,
+        "abc",
+    );
+    assert_eq!(matched(&rules, &input), ["5", "6", "200002"]);
+    // No closing quote after the language (-17) is invalid quoting as well
+    let input = body(r#"form-data; name="f"; filename*=UTF-8'en"#, "abc");
+    assert_eq!(matched(&rules, &input), ["5", "6", "200002", "200003", "8"]);
 }

@@ -9,6 +9,10 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 ## [Unreleased]
 
+### Added
+
+- `MULTIPART_FILENAME_CHARSET` and `MULTIPART_FILENAME_LANGUAGE`, keyed by part name, from the charset and language of an RFC 2231 `filename*=charset'language'value`, as in ModSecurity v3. They are set only when the filename comes from `filename*`, the language only when not empty. Rules naming them no longer fail to load.
+
 ## [0.16.0] - 2026-12-05
 
 CRS conformance: 5,060 of 5,184 runnable cases, unchanged. Read **Changed** before

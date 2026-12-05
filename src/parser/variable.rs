@@ -296,6 +296,11 @@ pub enum VariableName {
     MultipartName,
     /// `MULTIPART_FILENAME` — the filename of every multipart part that has one.
     MultipartFilename,
+    /// `MULTIPART_FILENAME_CHARSET` — the charset of every `filename*`.
+    MultipartFilenameCharset,
+    /// `MULTIPART_FILENAME_LANGUAGE` — the language of every `filename*`
+    /// that gives one.
+    MultipartFilenameLanguage,
     /// `MULTIPART_DUPLICATE_PART_HEADER` — a part repeated a header or parameter.
     MultipartDuplicatePartHeader,
 
@@ -431,6 +436,8 @@ impl VariableName {
             | VariableName::MultipartPartHeaders
             | VariableName::MultipartName
             | VariableName::MultipartFilename
+            | VariableName::MultipartFilenameCharset
+            | VariableName::MultipartFilenameLanguage
             | VariableName::MultipartDuplicatePartHeader
             | VariableName::ReqBodyProcessor
             | VariableName::ReqBodyError
@@ -608,6 +615,8 @@ variable_names! {
     "MULTIPART_PART_HEADERS" => VariableName::MultipartPartHeaders,
     "MULTIPART_NAME" => VariableName::MultipartName,
     "MULTIPART_FILENAME" => VariableName::MultipartFilename,
+    "MULTIPART_FILENAME_CHARSET" => VariableName::MultipartFilenameCharset,
+    "MULTIPART_FILENAME_LANGUAGE" => VariableName::MultipartFilenameLanguage,
     "MULTIPART_DUPLICATE_PART_HEADER" => VariableName::MultipartDuplicatePartHeader,
 }
 
@@ -665,6 +674,8 @@ impl VariableName {
                 | Self::MultipartPartHeaders
                 | Self::MultipartName
                 | Self::MultipartFilename
+                | Self::MultipartFilenameCharset
+                | Self::MultipartFilenameLanguage
         )
     }
 }

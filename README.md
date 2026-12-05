@@ -211,13 +211,12 @@ lists the other changes in 0.7.0.
 `@endsWith`, `@streq`, `@within`, `@eq`, `@ne`, `@gt`, `@ge`, `@lt`, `@le`,
 `@detectSQLi`, `@detectXSS`, `@ipMatch`, `@ipMatchFromFile`,
 `@validateUrlEncoding`, `@validateUtf8Encoding`, `@validateByteRange`,
-`@verifyCC`, `@verifySSN`, `@unconditionalMatch`, `@noMatch`, `@containsWord`.
-`@strmatch` is approximated by `@contains`.
+`@verifyCC`, `@verifySSN`, `@verifyCPF`, `@unconditionalMatch`, `@noMatch`,
+`@containsWord`. `@strmatch` is approximated by `@contains`.
 
-These parse but **never match**: `@verifyCPF`,
-`@validateHash`, `@validateDTD`, `@validateSchema`, `@rbl`, `@geoLookup`,
-`@gsbLookup`, `@inspectFile`, `@fuzzyHash`, `@rsub`. A rule that depends on one
-of them is inert.
+These parse but **never match**: `@validateHash`, `@validateDTD`,
+`@validateSchema`, `@rbl`, `@geoLookup`, `@gsbLookup`, `@inspectFile`,
+`@fuzzyHash`, `@rsub`. A rule that depends on one of them is inert.
 
 **Transformations:** `lowercase`, `uppercase`, `urlDecode`, `urlDecodeUni`,
 `urlEncode`, `base64Decode`, `base64DecodeExt`, `base64Encode`, `hexDecode`,

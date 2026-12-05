@@ -2,7 +2,7 @@
 
 use crate::actions::{execute_actions_without_metadata, rule_metadata, ActionResult, RuleMetadata};
 use crate::error::Result;
-use crate::operators::{compile_operator, NoMatchOperator, Operator};
+use crate::operators::{compile_operator, NoMatchOperator, Operator, PmOperator};
 use crate::parser::{
     Action, DataAction, Directive, FlowAction, MetadataAction, OperatorName, OperatorSpec, Parser,
     RuleEngineMode as ParserRuleEngineMode, RuleIdSelector, Selection, UpdateTargetById,
@@ -796,6 +796,19 @@ fn compile_operator_reporting(
     spec: &OperatorSpec,
     rule_id: &Option<String>,
 ) -> Result<(Arc<dyn Operator>, bool)> {
+    if matches!(spec.name, OperatorName::PmFromFile | OperatorName::Pmf) {
+        let operator = PmOperator::from_file(&spec.argument)?;
+        if operator.is_empty() {
+            // Loaded as ModSecurity v3 loads it, but a deployment that left
+            // the file empty most likely did not mean the rule to be dead.
+            tracing::warn!(
+                rule_id = %rule_id.as_deref().unwrap_or("(no id)"),
+                file = %spec.argument,
+                "phrase file holds no phrase, so the operator matches no value"
+            );
+        }
+        return Ok((Arc::new(operator), spec.negated));
+    }
     match compile_operator(spec) {
         Ok(operator) => Ok((operator, spec.negated)),
         Err(e) if spec.name == OperatorName::Rx => {

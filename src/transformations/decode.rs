@@ -258,80 +258,120 @@ impl Transformation for HtmlEntityDecode {
     }
 }
 
+/// The digits of an escape, if every one of them is a hexadecimal digit.
+fn hex(digits: Option<&[u8]>) -> Option<&[u8]> {
+    digits.filter(|d| d.iter().all(u8::is_ascii_hexdigit))
+}
+
+/// The number the hexadecimal digits of an escape write.
+fn hex_u32(digits: &[u8]) -> Option<u32> {
+    u32::from_str_radix(std::str::from_utf8(digits).ok()?, 16).ok()
+}
+
+/// A fullwidth form of an ASCII character is that character.
+fn fold_fullwidth(code: u32) -> u32 {
+    if (0xff01..=0xff5e).contains(&code) {
+        code - 0xfee0
+    } else {
+        code
+    }
+}
+
+/// Run an escape decoder over the bytes of `input`, which holds a
+/// backslash. A decoded byte is that byte in the result: with its
+/// neighbours it is the text they form, and where they form none it is kept
+/// as itself (crate::bytes).
+fn decode_escapes(input: &str, decode: fn(&[u8], &mut Vec<u8>)) -> String {
+    let input = crate::bytes::request_bytes(input);
+    let mut out = Vec::with_capacity(input.len());
+    decode(&input, &mut out);
+    crate::bytes::text_from_vec(out)
+}
+
 /// JavaScript decode transformation.
 pub struct JsDecode;
 
+/// Decode the escapes of `input`, which holds a backslash, as `js_decode.cc`
+/// reads them: `\uHHHH`, `\xHH`, up to three octal digits (two when three
+/// would exceed a byte), and the C escapes `\a \b \f \n \r \t \v`. A
+/// backslash before anything else is dropped and the character after it
+/// kept, and one that ends the value stays.
+fn js_decode(input: &[u8], out: &mut Vec<u8>) {
+    let mut run = 0;
+    let mut i = 0;
+    while let Some(offset) = memchr::memchr(b'\\', &input[i..]) {
+        let at = i + offset;
+        let Some(&escaped) = input.get(at + 1) else {
+            break;
+        };
+        out.extend_from_slice(&input[run..at]);
+        // Unless an escape is decoded, only the backslash goes.
+        run = at + 1;
+        i = at + 2;
+        match escaped {
+            b'u' => {
+                if let Some(code) = hex(input.get(at + 2..at + 6)).and_then(hex_u32) {
+                    i = at + 6;
+                    match char::from_u32(fold_fullwidth(code)) {
+                        Some(decoded) => {
+                            crate::bytes::push_code_point(out, decoded);
+                            run = i;
+                        }
+                        // No character has this number: the escape stays.
+                        None => run = at,
+                    }
+                }
+            }
+            b'x' => {
+                if let Some(byte) = hex(input.get(at + 2..at + 4)).and_then(hex_u32) {
+                    out.push(byte as u8);
+                    i = at + 4;
+                    run = i;
+                }
+            }
+            b'0'..=b'7' => {
+                let digits = input[at + 1..]
+                    .iter()
+                    .take(3)
+                    .take_while(|b| matches!(b, b'0'..=b'7'))
+                    .count();
+                let digits = if digits == 3 && escaped > b'3' {
+                    2
+                } else {
+                    digits
+                };
+                i = at + 1 + digits;
+                run = i;
+                out.push(
+                    input[at + 1..i]
+                        .iter()
+                        .fold(0, |value, digit| value * 8 + (digit - b'0')),
+                );
+            }
+            b'a' | b'b' | b'f' | b'n' | b'r' | b't' | b'v' => {
+                out.push(match escaped {
+                    b'a' => 0x07,
+                    b'b' => 0x08,
+                    b'f' => 0x0c,
+                    b'n' => b'\n',
+                    b'r' => b'\r',
+                    b't' => b'\t',
+                    _ => 0x0b,
+                });
+                run = i;
+            }
+            _ => {}
+        }
+    }
+    out.extend_from_slice(&input[run..]);
+}
+
 impl Transformation for JsDecode {
     fn transform<'a>(&self, input: &'a str) -> Cow<'a, str> {
-        let mut result = Vec::with_capacity(input.len());
-        let mut chars = input.chars().peekable();
-        let mut modified = false;
-
-        while let Some(c) = chars.next() {
-            if c == '\\' {
-                modified = true;
-                match chars.next() {
-                    Some('n') => result.push(b'\n'),
-                    Some('r') => result.push(b'\r'),
-                    Some('t') => result.push(b'\t'),
-                    Some('\\') => result.push(b'\\'),
-                    Some('"') => result.push(b'"'),
-                    Some('\'') => result.push(b'\''),
-                    Some('x') => {
-                        // \xHH
-                        let mut hex = String::new();
-                        for _ in 0..2 {
-                            if let Some(h) = chars.next() {
-                                hex.push(h);
-                            }
-                        }
-                        if let Ok(byte) = u8::from_str_radix(&hex, 16) {
-                            // The byte itself, not the character of its number
-                            result.push(byte);
-                        } else {
-                            result.push(b'\\');
-                            result.push(b'x');
-                            result.extend_from_slice(hex.as_bytes());
-                        }
-                    }
-                    Some('u') => {
-                        // \uHHHH
-                        let mut hex = String::new();
-                        for _ in 0..4 {
-                            if let Some(h) = chars.next() {
-                                hex.push(h);
-                            }
-                        }
-                        if let Ok(code) = u32::from_str_radix(&hex, 16) {
-                            if let Some(decoded) = char::from_u32(code) {
-                                crate::bytes::push_code_point(&mut result, decoded);
-                            } else {
-                                result.push(b'\\');
-                                result.push(b'u');
-                                result.extend_from_slice(hex.as_bytes());
-                            }
-                        } else {
-                            result.push(b'\\');
-                            result.push(b'u');
-                            result.extend_from_slice(hex.as_bytes());
-                        }
-                    }
-                    Some(other) => {
-                        result.push(b'\\');
-                        crate::bytes::push_char(&mut result, other);
-                    }
-                    None => result.push(b'\\'),
-                }
-            } else {
-                crate::bytes::push_char(&mut result, c);
-            }
+        if !input.as_bytes().contains(&b'\\') {
+            return Cow::Borrowed(input);
         }
-
-        if modified {
-            Cow::Owned(crate::bytes::text_from_vec(result))
-        } else {
-            Cow::Borrowed(input)
-        }
+        Cow::Owned(decode_escapes(input, js_decode))
     }
 
     // Every character but `\` is copied.
@@ -521,5 +561,28 @@ mod tests {
         let raw = crate::bytes::text(b"\xff\\x41");
         assert_eq!(bytes(&JsDecode, &raw), b"\xffA");
         assert_eq!(bytes(&CssDecode, &raw), b"\xff\\x41");
+    }
+
+    #[test]
+    fn js_decode_reads_octal_and_c_escapes_and_drops_other_backslashes() {
+        let t = JsDecode;
+        for (input, decoded) in [
+            (&br"\q\?\/"[..], &b"q?/"[..]),
+            (br"\a\b\f\n\r\t\v", b"\x07\x08\x0c\n\r\t\x0b"),
+            (br"\101\7\18\0", b"A\x07\x018\0"),
+            (br"\377\400\777", b"\xff\x200?7"),
+            (br"\x4\xzz\u00e\uzzzz", b"x4xzzu00euzzzz"),
+            (br"\uff1c\uFF5E\uff5f", "<~\u{ff5f}".as_bytes()),
+            (br"\u4f60\ud800", "\u{4f60}\\ud800".as_bytes()),
+            (br"\\\'\x22", b"\\'\""),
+            (b"\\\xc3\xa9\\", b"\xc3\xa9\\"),
+            (b"a\\", b"a\\"),
+        ] {
+            let input = crate::bytes::text(input);
+            let out = t.transform(&input);
+            assert_eq!(&*crate::bytes::request_bytes(&out), decoded, "{input:?}");
+        }
+        assert_eq!(t.transform(r"\xc3\251"), "\u{e9}");
+        assert_eq!(t.transform("caf\u{e9}\\\u{e9}\\"), "caf\u{e9}\u{e9}\\");
     }
 }

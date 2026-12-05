@@ -160,3 +160,12 @@ fn a_url_decode_uni_added_by_an_update_uses_the_map() {
     let engine = ModSecurity::from_file(path(&rules)).expect("the rules load");
     assert_eq!(matched(&engine, "%u2019"), ["5"]);
 }
+
+/// A code point the map leaves out is decoded as without a map, to its low
+/// byte (url_decode_uni.cc:83-98).
+#[test]
+fn a_code_point_the_map_leaves_out_keeps_its_low_byte() {
+    let (engine, _) = load(Some(MAP), "20127");
+    assert_eq!(matched(&engine, "%u4f41"), ["2"]);
+    assert_eq!(matched(&engine, "%u2042"), ["3"]);
+}

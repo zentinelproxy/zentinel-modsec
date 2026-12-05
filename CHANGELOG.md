@@ -12,13 +12,15 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 CRS conformance: 5,063 of 5,184 runnable cases, up from 5,060. Read **Changed**
 before upgrading: `SecRuleUpdateActionById`, which was ignored, now takes
 effect, and an update without a disruptive action turns off the blocking of the
-rule it names; `SecUnicodeMapFile` now takes effect, and a configuration whose
-`SecUnicodeMapFile` v3 refuses no longer loads.
+rule it names; without `SecUnicodeMapFile`, `t:urlDecodeUni` now decodes
+`%uXXXX` to its low byte, so `%u2019` is no longer an apostrophe, and a
+configuration whose `SecUnicodeMapFile` v3 refuses no longer loads.
 
 ### Changed
 
 - `SecRuleUpdateActionById` runs its actions with the rule it names, wherever it is written, as in ModSecurity v3. It was skipped as an unknown directive, and no longer reaches `ParserHost::unknown_directive`. Its transformations follow the rule's own; any other action replaces the rule's disruptive action, so an update with no disruptive action leaves the rule without one, as in v3: a tuning line such as `SecRuleUpdateActionById 949110 "nolog"` (or `status:403`, `msg:'...'`, `setvar:...`) did nothing before and now stops CRS's rule 949110 from blocking. Loading warns, naming the rule, when an update takes away a `deny`, `drop`, `redirect` or `block`, the rule's own or one inherited from `SecDefaultAction`, also through a `block` in the update that resolves to `pass` as in CRS's anomaly scoring mode, and when an update names an ID no rule has. The rule's own `msg`, `severity`, `logdata`, `status` and `log` win over the update's, tags are added, and `setvar` runs once the rule's chain has matched. `id`, `phase` and the other actions that configure a rule are ignored with a warning. v3 takes one ID, so `100-200` updates rule 100 only, with a warning; an ID or action list v3 rejects is skipped with a warning.
 - `SecUnicodeMapFile <file> <code page>` loads the code page's section of a unicode map such as ModSecurity's `unicode.mapping`, and `t:urlDecodeUni` writes the byte it maps a `%uXXXX` to, as in v3: with `modsecurity.conf-recommended`'s code page 20127, `%u2019` is `'`. The file is found as a `@pmFromFile` file is, through `ParserHost::data_file`, and the map applies to every rule, wherever the directive is. A directive without a numeric code page, or naming a file that is missing, unreadable or empty, is a load error, as in v3; such a configuration loaded while the directive was skipped. A code page the file has no section for is reported, and only the full stops of RFC 3490 are mapped. The directive no longer reaches `ParserHost::unknown_directive`, and `Directive` has a `SecUnicodeMapFile` variant. The CRS conformance harness loads the map as the ModSecurity images the corpus runs against do (941100 tests 8 and 9, 942100 test 17).
+- Without `SecUnicodeMapFile`, `t:urlDecodeUni` decodes `%uXXXX` to its low byte, as v3 does, so `%u2019` is no longer an apostrophe and CRS 942100 test 16 no longer matches. Ship ModSecurity's `unicode.mapping` and set `SecUnicodeMapFile unicode.mapping 20127`, as `modsecurity.conf-recommended` does, to keep matching it. A code point the map leaves out decodes to its low byte too, as in `t:jsDecode` and `t:cssDecode`: `%u4f60` is `` ` ``; a fullwidth form of ASCII still decodes to the ASCII character. It wrote the UTF-8 of the character, and left an escape that names no character (`%ud800`) as it was.
 
 ### Added
 

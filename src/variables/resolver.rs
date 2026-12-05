@@ -480,7 +480,7 @@ impl<'a> VariableResolver<'a> {
                 scalar(visit, "TIME_EPOCH", since_epoch().as_secs().to_string())
             }
             VariableName::Duration => {
-                let elapsed = since_epoch().saturating_sub(request.started);
+                let elapsed = request.started.map(|s| s.elapsed()).unwrap_or_default();
                 scalar(visit, "DURATION", format!("{:.6}", elapsed.as_secs_f64()))
             }
             // Absent while empty, like the default arm.

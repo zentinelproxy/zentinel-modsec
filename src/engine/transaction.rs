@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 use std::sync::Arc;
+use std::time::Instant;
 
 mod initial;
 mod record;
@@ -207,8 +208,8 @@ impl Transaction {
     /// Create a new transaction.
     pub fn new(ruleset: Arc<CompiledRuleset>, default_status: u16) -> Self {
         let mut request = RequestData::new();
-        request.started = since_epoch();
-        request.unique_id = generate_unique_id(request.started);
+        request.started = Some(Instant::now());
+        request.unique_id = generate_unique_id(since_epoch());
         Self {
             ruleset,
             request,

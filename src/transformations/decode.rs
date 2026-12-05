@@ -268,12 +268,13 @@ fn hex_u32(digits: &[u8]) -> Option<u32> {
     u32::from_str_radix(std::str::from_utf8(digits).ok()?, 16).ok()
 }
 
-/// A fullwidth form of an ASCII character is that character.
-fn fold_fullwidth(code: u32) -> u32 {
+/// The byte v3 writes for an escaped code point: for a fullwidth form of
+/// an ASCII character that character, for any other its low byte.
+fn low_byte(code: u32) -> u8 {
     if (0xff01..=0xff5e).contains(&code) {
-        code - 0xfee0
+        (code - 0xfee0) as u8
     } else {
-        code
+        code as u8
     }
 }
 
@@ -293,9 +294,10 @@ pub struct JsDecode;
 
 /// Decode the escapes of `input`, which holds a backslash, as `js_decode.cc`
 /// reads them: `\uHHHH`, `\xHH`, up to three octal digits (two when three
-/// would exceed a byte), and the C escapes `\a \b \f \n \r \t \v`. A
-/// backslash before anything else is dropped and the character after it
-/// kept, and one that ends the value stays.
+/// would exceed a byte), and the C escapes `\a \b \f \n \r \t \v`. `\uHHHH`
+/// is the low byte of the code point, or the ASCII character of a fullwidth
+/// form. A backslash before anything else is dropped and the character after
+/// it kept, and one that ends the value stays.
 fn js_decode(input: &[u8], out: &mut Vec<u8>) {
     let mut run = 0;
     let mut i = 0;
@@ -311,15 +313,9 @@ fn js_decode(input: &[u8], out: &mut Vec<u8>) {
         match escaped {
             b'u' => {
                 if let Some(code) = hex(input.get(at + 2..at + 6)).and_then(hex_u32) {
+                    out.push(low_byte(code));
                     i = at + 6;
-                    match char::from_u32(fold_fullwidth(code)) {
-                        Some(decoded) => {
-                            crate::bytes::push_code_point(out, decoded);
-                            run = i;
-                        }
-                        // No character has this number: the escape stays.
-                        None => run = at,
-                    }
+                    run = i;
                 }
             }
             b'x' => {
@@ -389,7 +385,8 @@ pub struct CssDecode;
 
 /// Decode the escapes of `input`, which holds a backslash, as
 /// `css_decode_inplace` (`css_decode.cc`) reads them: a backslash and up to
-/// six hexadecimal digits are the character of that number, and one
+/// six hexadecimal digits are the low byte of that number (or the ASCII
+/// character of a fullwidth form), and one
 /// whitespace character after the digits belongs to the escape. A backslash
 /// before a line feed goes with the line feed, one before any other
 /// character is dropped and the character kept, and one that ends the value
@@ -410,17 +407,9 @@ fn css_decode(input: &[u8], out: &mut Vec<u8>) {
         if end > start {
             let space = matches!(input.get(end), Some(b' ' | b'\t'..=b'\r'));
             i = end + usize::from(space);
-            let decoded = hex_u32(&input[start..end])
-                .map(fold_fullwidth)
-                .and_then(char::from_u32);
-            match decoded {
-                Some(decoded) => {
-                    crate::bytes::push_code_point(out, decoded);
-                    run = i;
-                }
-                // No character has this number: the escape stays.
-                None => run = at,
-            }
+            let code = hex_u32(&input[start..end]).expect("one to six hex digits");
+            out.push(low_byte(code));
+            run = i;
         } else {
             let line_feed = input.get(start) == Some(&b'\n');
             run = start + usize::from(line_feed);
@@ -550,22 +539,24 @@ mod tests {
         assert_eq!(t.transform(r"\u003c"), "<");
     }
 
+    /// The bytes `t` makes of `input`, a stand-in read as its byte.
+    fn decoded_bytes(t: &dyn Transformation, input: &str) -> Vec<u8> {
+        crate::bytes::request_bytes(&t.transform(input)).into_owned()
+    }
+
     /// An escape below 256 is the byte of that number, as v3 writes it, not
     /// the two bytes of the Latin-1 character; decoded bytes that form
     /// UTF-8 are that text.
     #[test]
     fn escape_decoders_write_the_byte_an_escape_names() {
-        let bytes = |t: &dyn Transformation, input: &str| {
-            crate::bytes::request_bytes(&t.transform(input)).into_owned()
-        };
-        assert_eq!(bytes(&JsDecode, r"\xff\x00\u00e9"), b"\xff\0\xe9");
-        assert_eq!(JsDecode.transform(r"\xc3\xa9\u4f60"), "\u{e9}\u{4f60}");
-        assert_eq!(bytes(&CssDecode, r"\ff \0 \e9"), b"\xff\0\xe9");
+        assert_eq!(decoded_bytes(&JsDecode, r"\xff\x00\u00e9"), b"\xff\0\xe9");
+        assert_eq!(JsDecode.transform(r"\xc3\xa9"), "\u{e9}");
+        assert_eq!(decoded_bytes(&CssDecode, r"\ff \0 \e9"), b"\xff\0\xe9");
         assert_eq!(CssDecode.transform(r"\c3\a9"), "\u{e9}");
         // A byte that was not UTF-8 in the input stays that byte
         let raw = crate::bytes::text(b"\xff\\x41");
-        assert_eq!(bytes(&JsDecode, &raw), b"\xffA");
-        assert_eq!(bytes(&CssDecode, &raw), b"\xffx41");
+        assert_eq!(decoded_bytes(&JsDecode, &raw), b"\xffA");
+        assert_eq!(decoded_bytes(&CssDecode, &raw), b"\xffx41");
     }
 
     #[test]
@@ -577,8 +568,7 @@ mod tests {
             (br"\101\7\18\0", b"A\x07\x018\0"),
             (br"\377\400\777", b"\xff\x200?7"),
             (br"\x4\xzz\u00e\uzzzz", b"x4xzzu00euzzzz"),
-            (br"\uff1c\uFF5E\uff5f", "<~\u{ff5f}".as_bytes()),
-            (br"\u4f60\ud800", "\u{4f60}\\ud800".as_bytes()),
+            (br"\uff1c\uFF5E\uff5f", b"<~_"),
             (br"\\\'\x22", b"\\'\""),
             (b"\\\xc3\xa9\\", b"\xc3\xa9\\"),
             (b"a\\", b"a\\"),
@@ -598,10 +588,9 @@ mod tests {
             (&br"\q\-\\"[..], &b"q-\\"[..]),
             (b"a\\\nb", b"ab"),
             (b"a\\", b"a"),
-            (br"\ff1c\00ff1c\FF5E\ff5f", "<<~\u{ff5f}".as_bytes()),
+            (br"\ff1c\00ff1c\FF5E\ff5f", b"<<~_"),
             (b"\\41\rb\\42\x0bc\\43\x0c\\44  d", b"AbBcCD d"),
-            (br"\ff\0 \1f37a", b"\xff\0\xf0\x9f\x8d\xba"),
-            (br"\110000 \d800", br"\110000 \d800"),
+            (br"\ff\0 \41", b"\xff\0A"),
             (b"\\\xc3\xa9\\ x", b"\xc3\xa9 x"),
         ] {
             let input = crate::bytes::text(input);
@@ -609,5 +598,23 @@ mod tests {
             assert_eq!(&*crate::bytes::request_bytes(&out), decoded, "{input:?}");
         }
         assert_eq!(t.transform("caf\u{e9}\\\u{e9}\\"), "caf\u{e9}\u{e9}");
+    }
+
+    /// v3 keeps only the low byte of a code point above 255 that is no
+    /// fullwidth form of ASCII (js_decode.cc:41-48, css_decode.cc:58-112).
+    #[test]
+    fn escapes_above_255_keep_only_the_low_byte() {
+        assert_eq!(
+            decoded_bytes(&JsDecode, r"\u4f60\ud800\uff00\uff5f\uFF5C"),
+            b"`\0\0_|"
+        );
+        assert_eq!(
+            decoded_bytes(&CssDecode, r"\4f60\d800 \fff\1f37a\1ff1c\110000"),
+            b"`\0\xffz\x1c\0"
+        );
+        assert_eq!(
+            decoded_bytes(&CssDecode, r"\0ff1c\00ff1c\ff00\ff5f"),
+            b"<<\0_"
+        );
     }
 }

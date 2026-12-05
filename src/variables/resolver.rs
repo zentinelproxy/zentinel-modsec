@@ -374,6 +374,20 @@ impl<'a> VariableResolver<'a> {
                 selection,
                 false,
             ),
+            VariableName::MultipartFilenameCharset => visit_collection(
+                visit,
+                &request.multipart_filename_charsets,
+                "MULTIPART_FILENAME_CHARSET",
+                selection,
+                false,
+            ),
+            VariableName::MultipartFilenameLanguage => visit_collection(
+                visit,
+                &request.multipart_filename_languages,
+                "MULTIPART_FILENAME_LANGUAGE",
+                selection,
+                false,
+            ),
             VariableName::Files => {
                 visit_collection(visit, &request.files, "FILES", selection, false)
             }

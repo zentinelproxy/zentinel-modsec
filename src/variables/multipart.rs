@@ -86,6 +86,12 @@ pub struct Part {
     pub name: String,
     /// The file name, `filename*` (decoded) over `filename`, for a file part.
     pub filename: Option<String>,
+    /// The charset of `filename*`, when the file name is that one
+    /// (`MULTIPART_FILENAME_CHARSET`).
+    pub filename_charset: Option<String>,
+    /// The language of `filename*`, when the file name is that one and the
+    /// language is not empty (`MULTIPART_FILENAME_LANGUAGE`).
+    pub filename_language: Option<String>,
     /// The part's content, its framing removed.
     pub value: Vec<u8>,
 }
@@ -255,6 +261,10 @@ struct Current {
     name: String,
     filename: Option<Vec<u8>>,
     filename_star: Option<Vec<u8>>,
+    /// `filename*`'s charset and language, kept only from a
+    /// Content-Disposition that parsed
+    filename_charset: Option<String>,
+    filename_language: Option<String>,
     /// (name, value, the line as received)
     headers: Vec<(String, String, String)>,
     value: Vec<u8>,
@@ -427,10 +437,23 @@ impl<'a> Parser<'a> {
             return;
         }
         let star = c.filename_star.filter(|f| !f.is_empty());
+        // v3 sets the charset and language only with the filename from
+        // `filename*`, the language only when not empty
+        // (`parse_content_disposition`, multipart.cc:540-552)
+        let (filename_charset, filename_language) = if star.is_some() {
+            (
+                c.filename_charset,
+                c.filename_language.filter(|l| !l.is_empty()),
+            )
+        } else {
+            (None, None)
+        };
         let plain = c.filename.filter(|f| !f.is_empty());
         self.mp.parts.push(Part {
             name: c.name,
             filename: star.or(plain).map(|f| crate::bytes::text(&f)),
+            filename_charset,
+            filename_language,
             value: c.value,
         });
     }
@@ -518,6 +541,9 @@ impl<'a> Parser<'a> {
             return;
         };
         if let Err(rc) = content_disposition(disposition.as_bytes(), current, &mut self.mp.flags) {
+            // v3 sets them only once the whole header has parsed
+            current.filename_charset = None;
+            current.filename_language = None;
             self.mp.fail(format!(
                 "Multipart: Invalid Content-Disposition header ({rc})."
             ));
@@ -610,7 +636,10 @@ fn content_disposition(
         }
         let mut quote = 0u8;
         let value = if param == b"filename*" {
-            ext_value(v, &mut p, flags)?
+            let (charset, language, value) = ext_value(v, &mut p, flags)?;
+            part.filename_charset = Some(charset);
+            part.filename_language = Some(language);
+            value
         } else if v[p] == b'"' || v[p] == b'\'' {
             quote = v[p];
             if quote == b'\'' {
@@ -692,8 +721,13 @@ fn content_disposition(
 }
 
 /// RFC 5987's ext-value for `filename*`: `charset'language'percent-encoded`,
-/// decoded. Its syntax checked as v3 checks it.
-fn ext_value(v: &[u8], p: &mut usize, flags: &mut MultipartFlags) -> Result<Vec<u8>, i32> {
+/// as (charset, language, the value decoded). Its syntax checked as v3
+/// checks it (multipart.cc:345-391).
+fn ext_value(
+    v: &[u8],
+    p: &mut usize,
+    flags: &mut MultipartFlags,
+) -> Result<(String, String, Vec<u8>), i32> {
     let start = *p;
     while *p < v.len() && (v[*p].is_ascii_alphanumeric() || b"!#$%&+-^_`{}~".contains(&v[*p])) {
         *p += 1;
@@ -701,14 +735,19 @@ fn ext_value(v: &[u8], p: &mut usize, flags: &mut MultipartFlags) -> Result<Vec<
     if *p == start || v.get(*p) != Some(&b'\'') {
         return Err(-16);
     }
+    let charset = crate::bytes::text(&v[start..*p]);
     *p += 1;
-    match v[*p..].iter().position(|&c| c == b'\'') {
-        Some(i) => *p += i + 1,
+    let language = match v[*p..].iter().position(|&c| c == b'\'') {
+        Some(i) => {
+            let language = crate::bytes::text(&v[*p..*p + i]);
+            *p += i + 1;
+            language
+        }
         None => {
             flags.invalid_quoting = true;
             return Err(-17);
         }
-    }
+    };
     let mut out = Vec::new();
     while *p < v.len() && v[*p] != b';' {
         let c = v[*p];
@@ -726,7 +765,7 @@ fn ext_value(v: &[u8], p: &mut usize, flags: &mut MultipartFlags) -> Result<Vec<
             return Err(-19);
         }
     }
-    Ok(out)
+    Ok((charset, language, out))
 }
 
 #[cfg(test)]

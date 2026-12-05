@@ -45,6 +45,12 @@ pub struct RequestData {
     /// Filename of every multipart part that has one (key = part name).
     /// Backs `MULTIPART_FILENAME`.
     pub multipart_filenames: HashMapCollection,
+    /// Charset of every part whose filename came from `filename*` (key =
+    /// part name). Backs `MULTIPART_FILENAME_CHARSET`.
+    pub multipart_filename_charsets: HashMapCollection,
+    /// Language of every part whose filename came from `filename*` and
+    /// gave one (key = part name). Backs `MULTIPART_FILENAME_LANGUAGE`.
+    pub multipart_filename_languages: HashMapCollection,
     /// What the multipart processor's strict checks found, backing the
     /// `MULTIPART_*` flag variables; `None` when it did not run.
     pub multipart: Option<super::MultipartFlags>,
@@ -185,7 +191,9 @@ impl RequestData {
     /// by the part name (ModSecurity `MULTIPART_PART_HEADERS` semantics),
     /// `multipart_names` and `multipart_filenames` with the name of every
     /// part and the filename of every file part (`MULTIPART_NAME`,
-    /// `MULTIPART_FILENAME`), and
+    /// `MULTIPART_FILENAME`), `multipart_filename_charsets` and
+    /// `multipart_filename_languages` from a `filename*` filename
+    /// (`MULTIPART_FILENAME_CHARSET`, `MULTIPART_FILENAME_LANGUAGE`), and
     /// `multipart` with what the strict checks found (the `MULTIPART_*`
     /// variables). An error is recorded in `body_error`, as v3 records it
     /// (`REQBODY_ERROR`); the arguments read before it are kept. Returns
@@ -202,6 +210,14 @@ impl RequestData {
         for part in mp.parts {
             self.multipart_names
                 .add(part.name.clone(), part.name.clone());
+            if let Some(charset) = part.filename_charset {
+                self.multipart_filename_charsets
+                    .add(part.name.clone(), charset);
+            }
+            if let Some(language) = part.filename_language {
+                self.multipart_filename_languages
+                    .add(part.name.clone(), language);
+            }
             match part.filename {
                 Some(filename) => {
                     let size = part.value.len() as u64;

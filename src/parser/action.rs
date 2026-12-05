@@ -323,19 +323,21 @@ fn parse_action(input: &str) -> Result<Action> {
         "deny" => Ok(Action::Disruptive(DisruptiveAction::Deny)),
         "block" => Ok(Action::Disruptive(DisruptiveAction::Block)),
         "pass" => Ok(Action::Disruptive(DisruptiveAction::Pass)),
-        // ModSecurity v3 reads the scope regardless of case
-        // (src/actions/disruptive/allow.cc:34-47).
+        // ModSecurity v3 reads the scope regardless of case and refuses any
+        // other (src/actions/disruptive/allow.cc:34-47).
         "allow" => Ok(Action::Disruptive(
             match argument.as_deref().map(str::to_lowercase).as_deref() {
-                None => DisruptiveAction::Allow,
+                None | Some("") => DisruptiveAction::Allow,
                 Some("phase") => DisruptiveAction::AllowPhase,
                 Some("request") => DisruptiveAction::AllowRequest,
-                Some(scope) => {
-                    tracing::warn!(
-                        scope,
-                        "allow takes the scope phase or request; allowing from now on"
-                    );
-                    DisruptiveAction::Allow
+                Some(_) => {
+                    return Err(Error::InvalidActionArgument {
+                        action: "allow".to_string(),
+                        message: format!(
+                            "scope must be phase or request, not '{}'",
+                            argument.unwrap_or_default()
+                        ),
+                    })
                 }
             },
         )),

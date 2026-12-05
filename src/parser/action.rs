@@ -323,7 +323,22 @@ fn parse_action(input: &str) -> Result<Action> {
         "deny" => Ok(Action::Disruptive(DisruptiveAction::Deny)),
         "block" => Ok(Action::Disruptive(DisruptiveAction::Block)),
         "pass" => Ok(Action::Disruptive(DisruptiveAction::Pass)),
-        "allow" => Ok(Action::Disruptive(DisruptiveAction::Allow)),
+        // ModSecurity v3 reads the scope regardless of case
+        // (src/actions/disruptive/allow.cc:34-47).
+        "allow" => Ok(Action::Disruptive(
+            match argument.as_deref().map(str::to_lowercase).as_deref() {
+                None => DisruptiveAction::Allow,
+                Some("phase") => DisruptiveAction::AllowPhase,
+                Some("request") => DisruptiveAction::AllowRequest,
+                Some(scope) => {
+                    tracing::warn!(
+                        scope,
+                        "allow takes the scope phase or request; allowing from now on"
+                    );
+                    DisruptiveAction::Allow
+                }
+            },
+        )),
         "drop" => Ok(Action::Disruptive(DisruptiveAction::Drop)),
         "redirect" => {
             let url = argument.ok_or_else(|| Error::InvalidActionArgument {

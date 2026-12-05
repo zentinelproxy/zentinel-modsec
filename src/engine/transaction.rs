@@ -22,7 +22,9 @@ use crate::actions::{
 };
 use crate::error::Result;
 use crate::operators::{compile_operator, Operator};
-use crate::parser::{Action, ControlAction, DataAction, OperatorSpec, VariableName};
+use crate::parser::{
+    Action, ControlAction, DataAction, DisruptiveAction, OperatorSpec, VariableName,
+};
 use crate::variables::{
     Collection, MutableCollection, RequestData, ResolvedName, ResponseData, TxCollection,
     VariableResolver,
@@ -66,8 +68,9 @@ pub struct Transaction {
     default_status: u16,
     /// The rules that matched, published as their ids.
     matched_rules: Records<RuleAt>,
-    /// Allow flag (skip further processing).
-    allowed: bool,
+    /// What an `allow` that matched leaves unevaluated, until a phase it
+    /// does not cover begins.
+    allow: Option<AllowType>,
     /// Matched variables for current rule evaluation.
     matched_vars: Vec<(String, String)>,
     /// The messages of the rules that matched (`RuleMessage`).
@@ -133,6 +136,43 @@ struct RuleMatch {
 enum OpenRecord {
     Recorded,
     Held,
+}
+
+/// The scope of an `allow`, as ModSecurity v3 names it
+/// (`actions::disruptive::AllowType`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AllowType {
+    /// `allow`: every phase but logging.
+    FromNowOn,
+    /// `allow:request`: the request phases.
+    Request,
+    /// `allow:phase`: the rest of the phase it matched in.
+    Phase,
+}
+
+impl AllowType {
+    /// The scope of the allow among a rule's actions: its last disruptive
+    /// action, which is the one that runs.
+    fn of(actions: &[Action]) -> Self {
+        let last = actions.iter().rev().find_map(|action| match action {
+            Action::Disruptive(disruptive) => Some(disruptive),
+            _ => None,
+        });
+        match last {
+            Some(DisruptiveAction::AllowRequest) => Self::Request,
+            Some(DisruptiveAction::AllowPhase) => Self::Phase,
+            _ => Self::FromNowOn,
+        }
+    }
+
+    /// Whether the allow leaves `phase` unevaluated when the phase begins.
+    fn covers(self, phase: Phase) -> bool {
+        match self {
+            Self::FromNowOn => phase != Phase::Logging,
+            Self::Request => phase <= Phase::RequestBody,
+            Self::Phase => false,
+        }
+    }
 }
 
 /// What a rule matched on.
@@ -219,7 +259,7 @@ impl Transaction {
             intervention: None,
             default_status,
             matched_rules: Records::default(),
-            allowed: false,
+            allow: None,
             matched_vars: Vec::new(),
             messages: Records::default(),
             captures: Vec::new(),
@@ -602,7 +642,19 @@ impl Transaction {
     /// still waits for its variable and value (see [`OpenRecord`]).
     fn run_rules(&mut self, phase: Phase, open_record: &mut Option<OpenRecord>) -> Result<()> {
         let untouched = std::mem::take(&mut self.untouched);
-        if self.allowed || self.intervention.is_some() {
+        // As in ModSecurity v3 (src/rules_set.cc:131-144): an allow leaves
+        // the phases it covers unevaluated, and is over once a phase it does
+        // not cover begins.
+        if self.allow.is_some_and(|allow| allow.covers(phase)) {
+            return Ok(());
+        }
+        self.allow = None;
+        // The logging phase runs for a transaction a rule intervened in: v3
+        // clears the intervention when the connector reads it
+        // (src/transaction.cc:1386) and evaluates the logging phase
+        // regardless (src/transaction.cc:1312). A rule that intervenes there
+        // ends the phase and leaves the transaction's answer as it is.
+        if self.intervention.is_some() && phase != Phase::Logging {
             return Ok(());
         }
 
@@ -974,7 +1026,7 @@ impl Transaction {
                                 let mut intervention =
                                     Intervention::deny(*status, phase, rule.id.clone());
                                 intervention.add_metadata(metadata());
-                                self.intervention = Some(intervention);
+                                self.intervention.get_or_insert(intervention);
                                 return Ok(());
                             }
                         }
@@ -983,13 +1035,19 @@ impl Transaction {
                                 let mut intervention =
                                     Intervention::deny(self.default_status, phase, rule.id.clone());
                                 intervention.add_metadata(metadata());
-                                self.intervention = Some(intervention);
+                                self.intervention.get_or_insert(intervention);
                                 return Ok(());
                             }
                         }
+                        // An allow is disruptive, so it runs only while the
+                        // engine is On (src/rule_with_actions.cc:315-323),
+                        // and ends the phase whatever its scope
+                        // (src/rules_set.cc:162).
                         DisruptiveOutcome::Allow => {
-                            self.allowed = true;
-                            return Ok(());
+                            if should_block {
+                                self.allow = Some(AllowType::of(&acting_rule.actions));
+                                return Ok(());
+                            }
                         }
                         DisruptiveOutcome::Redirect(url) => {
                             if should_block {
@@ -1003,7 +1061,7 @@ impl Transaction {
                                     intervention.status = status;
                                 }
                                 intervention.add_metadata(metadata());
-                                self.intervention = Some(intervention);
+                                self.intervention.get_or_insert(intervention);
                                 return Ok(());
                             }
                         }
@@ -1018,7 +1076,7 @@ impl Transaction {
                                     intervention.status = status;
                                 }
                                 intervention.add_metadata(metadata());
-                                self.intervention = Some(intervention);
+                                self.intervention.get_or_insert(intervention);
                                 return Ok(());
                             }
                         }

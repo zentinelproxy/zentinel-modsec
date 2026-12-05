@@ -106,7 +106,9 @@ link matches.
 and 949110 decides); with no default configured it denies. Under
 `SecRuleEngine On`, `deny`, `drop` and `redirect` set an `Intervention` and end
 the phase. Under `DetectionOnly` rules match and run their non-disruptive
-actions, but nothing intervenes. `allow` stops further evaluation.
+actions, but nothing intervenes. `allow` ends the phase and skips every later
+phase but logging; `allow:request` skips the request phases and `allow:phase`
+only the rest of its own. The logging phase also runs after an intervention.
 
 ## Collections
 

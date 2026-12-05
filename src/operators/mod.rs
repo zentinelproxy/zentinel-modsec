@@ -8,6 +8,7 @@ mod requirements;
 pub(crate) use requirements::{is_dotted, is_token};
 mod traits;
 mod validation;
+mod verify;
 
 pub use comparison::{BeginsWithOperator, ContainsOperator, EndsWithOperator, StreqOperator};
 pub use comparison::{EqOperator, GeOperator, GtOperator, LeOperator, LtOperator};
@@ -16,6 +17,7 @@ pub use network::IpMatchOperator;
 pub use pattern::{PmOperator, RxOperator};
 pub use traits::{Operator, OperatorResult};
 pub use validation::{ValidateUrlEncodingOperator, ValidateUtf8EncodingOperator};
+pub use verify::VerifyCcOperator;
 
 use crate::error::Result;
 use crate::parser::{OperatorName, OperatorSpec};
@@ -67,10 +69,9 @@ pub fn compile_operator(spec: &OperatorSpec) -> Result<Arc<dyn Operator>> {
         OperatorName::ValidateByteRange => {
             Ok(Arc::new(ValidateByteRangeOperator::try_new(argument)?))
         }
+        OperatorName::VerifyCc => Ok(Arc::new(VerifyCcOperator::new(argument)?)),
         // Placeholder operators - acknowledge but don't match
-        OperatorName::VerifyCc | OperatorName::VerifySsn | OperatorName::VerifyCpf => {
-            Ok(Arc::new(NoMatchOperator))
-        }
+        OperatorName::VerifySsn | OperatorName::VerifyCpf => Ok(Arc::new(NoMatchOperator)),
         OperatorName::ValidateHash | OperatorName::ValidateDtd | OperatorName::ValidateSchema => {
             Ok(Arc::new(NoMatchOperator))
         }

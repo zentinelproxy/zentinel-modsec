@@ -203,28 +203,29 @@ impl LineRegex {
         match &self.lines {
             Some(lines) if memchr::memchr(b'\n', haystack).is_some() => Program {
                 regex: lines,
-                not_pcre_start: match self.final_caret {
+                empty_final_line_not_pcre: matches!(
+                    self.final_caret,
                     FinalCaret::Possible {
-                        matches_empty: false,
-                    } if haystack.last() == Some(&b'\n') => Some(haystack.len()),
-                    _ => None,
-                },
+                        matches_empty: false
+                    }
+                ),
             },
             _ => Program {
                 regex: &self.whole,
-                not_pcre_start: None,
+                empty_final_line_not_pcre: false,
             },
         }
     }
 }
 
-/// A [`LineRegex`]'s program for one haystack.
+/// A [`LineRegex`]'s program for one haystack, or for a suffix of it: a
+/// suffix has a line feed only if the haystack has, and ends where it ends.
 pub(crate) struct Program<'r> {
     regex: &'r Regex,
-    /// Where a match the `regex` crate finds is not PCRE's: at the end of a
-    /// haystack ending in a line feed, where only a `^` lets the pattern
+    /// Whether a match the `regex` crate finds empty at the end of a haystack
+    /// ending in a line feed is not PCRE's: there only a `^` lets the pattern
     /// match empty (see [`Program::find`]).
-    not_pcre_start: Option<usize>,
+    empty_final_line_not_pcre: bool,
 }
 
 impl Program<'_> {
@@ -237,10 +238,20 @@ impl Program<'_> {
     /// Whether the pattern matches `haystack`.
     #[inline]
     pub(crate) fn is_match(&self, haystack: &[u8]) -> bool {
-        match self.not_pcre_start {
-            None => self.regex.is_match(haystack),
-            Some(_) => self.find(haystack).is_some(),
+        if self.empty_final_line_not_pcre {
+            self.find(haystack).is_some()
+        } else {
+            self.regex.is_match(haystack)
         }
+    }
+
+    /// Whether a match the `regex` crate finds at `start` in `haystack` is
+    /// PCRE's.
+    #[inline]
+    fn is_pcre(&self, haystack: &[u8], start: usize) -> bool {
+        !(self.empty_final_line_not_pcre
+            && start == haystack.len()
+            && haystack.last() == Some(&b'\n'))
     }
 
     /// The leftmost match in `haystack`.
@@ -256,9 +267,16 @@ impl Program<'_> {
     /// can still match where PCRE does not.
     #[inline]
     pub(crate) fn find<'h>(&self, haystack: &'h [u8]) -> Option<Match<'h>> {
+        self.find_at(haystack, 0)
+    }
+
+    /// The leftmost match in `haystack` from `start` on, as [`Program::find`]
+    /// finds it; the bytes before `start` are there for assertions to read.
+    #[inline]
+    pub(crate) fn find_at<'h>(&self, haystack: &'h [u8], start: usize) -> Option<Match<'h>> {
         self.regex
-            .find(haystack)
-            .filter(|found| Some(found.start()) != self.not_pcre_start)
+            .find_at(haystack, start)
+            .filter(|found| self.is_pcre(haystack, found.start()))
     }
 
     /// The leftmost match in `haystack`, with its groups, as [`Program::find`]
@@ -267,7 +285,7 @@ impl Program<'_> {
     pub(crate) fn captures<'h>(&self, haystack: &'h [u8]) -> Option<Captures<'h>> {
         self.regex
             .captures(haystack)
-            .filter(|captures| Some(captures.get_match().start()) != self.not_pcre_start)
+            .filter(|captures| self.is_pcre(haystack, captures.get_match().start()))
     }
 }
 

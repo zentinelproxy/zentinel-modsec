@@ -76,3 +76,41 @@ fn nolog_overrides_a_default_log_but_not_other_actions() {
         ("1".into(), "2".into())
     );
 }
+
+/// An action that is accepted and not executed (`exec`, `setuid`, `proxy`,
+/// ...) used to be parsed as `noauditlog` and so replaced the `auditlog` of
+/// its rule.
+#[test]
+fn an_action_that_is_not_executed_leaves_the_audit_log_action_of_its_rule() {
+    use zentinel_modsec::engine::phase::Phase;
+    use zentinel_modsec::parser::{Action, LoggingAction};
+
+    for ignored in [
+        "setsid:s",
+        "setuid:u",
+        "deprecatevar:ip.x=1/10",
+        "exec:/bin/false",
+        "append:text",
+        "prepend:text",
+        "proxy:example",
+        "pause:10",
+        "xmlns:x=http://example.com",
+    ] {
+        let msc = ModSecurity::from_string(&format!(
+            r#"SecAction "id:1,phase:1,pass,auditlog,{ignored}""#
+        ))
+        .expect("rules should load");
+        let logging: Vec<_> = msc.ruleset().rules_for_phase(Phase::RequestHeaders)[0]
+            .actions
+            .iter()
+            .filter_map(|action| match action {
+                Action::Logging(logging) => Some(logging),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            matches!(logging[..], [LoggingAction::AuditLog]),
+            "{ignored}: {logging:?}"
+        );
+    }
+}

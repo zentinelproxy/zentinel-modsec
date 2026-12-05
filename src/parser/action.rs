@@ -254,7 +254,7 @@ pub fn parse_actions(input: &str) -> Result<Vec<Action>> {
             }
             ',' if !in_quotes && paren_depth == 0 => {
                 if !current.trim().is_empty() {
-                    actions.push(parse_single_action(current.trim())?);
+                    actions.extend(parse_single_action(current.trim())?);
                 }
                 current.clear();
             }
@@ -266,14 +266,42 @@ pub fn parse_actions(input: &str) -> Result<Vec<Action>> {
 
     // Don't forget the last action
     if !current.trim().is_empty() {
-        actions.push(parse_single_action(current.trim())?);
+        actions.extend(parse_single_action(current.trim())?);
     }
 
     Ok(actions)
 }
 
 /// Parse a single action.
-fn parse_single_action(input: &str) -> Result<Action> {
+///
+/// An action that is accepted but not executed is warned about. `proxy`,
+/// `pause` and `xmlns`, which no [`Action`] represents, yield `None`.
+fn parse_single_action(input: &str) -> Result<Option<Action>> {
+    let input = input.trim();
+    let name = input.split(':').next().unwrap_or_default().to_lowercase();
+    let action = match name.as_str() {
+        "proxy" | "pause" | "xmlns" => None,
+        _ => Some(parse_action(input)?),
+    };
+    if let Some(name) = match &action {
+        None => Some(name.as_str()),
+        Some(Action::Data(DataAction::SetSid(_))) => Some("setsid"),
+        Some(Action::Data(DataAction::SetUid(_))) => Some("setuid"),
+        Some(Action::Data(DataAction::DeprecateVar(_))) => Some("deprecatevar"),
+        Some(Action::Data(DataAction::Exec(_))) => Some("exec"),
+        Some(Action::Data(DataAction::Append(_))) => Some("append"),
+        Some(Action::Data(DataAction::Prepend(_))) => Some("prepend"),
+        Some(_) => None,
+    } {
+        tracing::warn!(
+            action = name,
+            "action is not supported and is not executed; the rule was loaded"
+        );
+    }
+    Ok(action)
+}
+
+fn parse_action(input: &str) -> Result<Action> {
     let input = input.trim();
 
     // Check for transformation (t:xxx)
@@ -471,16 +499,18 @@ fn parse_single_action(input: &str) -> Result<Action> {
             Ok(Action::Data(DataAction::InitCol { collection, key }))
         }
 
-        // setsid/setuid - set session/user ID
-        "setsid" | "setuid" => {
-            // These are used for persistent storage, we'll just acknowledge them
-            Ok(Action::Logging(LoggingAction::NoAuditLog)) // Placeholder - doesn't affect rule matching
-        }
+        // setsid/setuid - set session/user ID (acknowledged, not executed)
+        "setsid" => Ok(Action::Data(DataAction::SetSid(
+            argument.unwrap_or_default(),
+        ))),
+        "setuid" => Ok(Action::Data(DataAction::SetUid(
+            argument.unwrap_or_default(),
+        ))),
 
-        // deprecatevar - deprecated variable handling
-        "deprecatevar" => {
-            Ok(Action::Logging(LoggingAction::NoAuditLog)) // Placeholder
-        }
+        // deprecatevar - deprecated variable handling (acknowledged)
+        "deprecatevar" => Ok(Action::Data(DataAction::DeprecateVar(
+            argument.unwrap_or_default(),
+        ))),
 
         // expirevar - set variable expiration
         "expirevar" => {
@@ -499,19 +529,15 @@ fn parse_single_action(input: &str) -> Result<Action> {
         "multimatch" => Ok(Action::Flow(FlowAction::MultiMatch)),
 
         // exec - execute an external script (acknowledged but not executed)
-        "exec" => Ok(Action::Logging(LoggingAction::NoAuditLog)), // Placeholder
+        "exec" => Ok(Action::Data(DataAction::Exec(argument.unwrap_or_default()))),
 
         // append/prepend - append/prepend to response body (acknowledged)
-        "append" | "prepend" => Ok(Action::Logging(LoggingAction::NoAuditLog)), // Placeholder
-
-        // proxy - proxy request (acknowledged)
-        "proxy" => Ok(Action::Logging(LoggingAction::NoAuditLog)), // Placeholder
-
-        // pause - pause processing (acknowledged)
-        "pause" => Ok(Action::Logging(LoggingAction::NoAuditLog)), // Placeholder
-
-        // xmlns - XML namespace (acknowledged)
-        "xmlns" => Ok(Action::Logging(LoggingAction::NoAuditLog)), // Placeholder
+        "append" => Ok(Action::Data(DataAction::Append(
+            argument.unwrap_or_default(),
+        ))),
+        "prepend" => Ok(Action::Data(DataAction::Prepend(
+            argument.unwrap_or_default(),
+        ))),
 
         _ => Err(Error::UnknownAction {
             name: name.to_string(),

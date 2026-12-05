@@ -141,21 +141,62 @@ impl Transformation for Base64Decode {
     }
 }
 
-/// Extended base64 decode (handles URL-safe base64).
+/// Forgiving base64 decode: `t:base64DecodeExt`.
 pub struct Base64DecodeExt;
+
+/// The value of a digit of either base64 alphabet.
+fn base64_digit(byte: u8) -> Option<u8> {
+    match byte {
+        b'A'..=b'Z' => Some(byte - b'A'),
+        b'a'..=b'z' => Some(byte - b'a' + 26),
+        b'0'..=b'9' => Some(byte - b'0' + 52),
+        b'+' | b'-' => Some(62),
+        b'/' | b'_' => Some(63),
+        _ => None,
+    }
+}
+
+/// As `Base64::decode_forgiven_engine` (`utils/base64.cc`): the digits of
+/// the standard and of the URL-safe alphabet are decoded and every other
+/// byte is skipped, padding included, so neither a foreign character nor
+/// missing padding keeps a value from being decoded. Digits that do not
+/// fill a byte are dropped. Padding after the first digit of a group, where
+/// no second padding character follows it, leaves nothing.
+fn base64_decode_forgiving(input: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(input.len() / 4 * 3 + 2);
+    let mut bits = 0u32;
+    let mut digits = 0usize;
+    for (at, &byte) in input.iter().enumerate() {
+        if byte == b'=' {
+            if digits % 4 == 1 && input.get(at + 1) != Some(&b'=') {
+                return Vec::new();
+            }
+            continue;
+        }
+        let Some(digit) = base64_digit(byte) else {
+            continue;
+        };
+        bits = (bits << 6) | u32::from(digit);
+        digits += 1;
+        match digits % 4 {
+            2 => out.push((bits >> 4) as u8),
+            3 => out.push((bits >> 2) as u8),
+            0 => out.push(bits as u8),
+            _ => {}
+        }
+    }
+    out
+}
 
 impl Transformation for Base64DecodeExt {
     fn transform<'a>(&self, input: &'a str) -> Cow<'a, str> {
-        use base64::Engine;
-        // Try URL-safe first, then standard
-        let result = base64::engine::general_purpose::URL_SAFE
-            .decode(input)
-            .or_else(|_| base64::engine::general_purpose::STANDARD.decode(input));
-
-        match result {
-            Ok(bytes) => Cow::Owned(crate::bytes::text_from_vec(bytes)),
-            Err(_) => Cow::Borrowed(input),
+        if input.is_empty() {
+            return Cow::Borrowed(input);
         }
+        // No part of a character that is not ASCII is a digit, so the
+        // stand-in of a byte is skipped as the byte would be.
+        let decoded = base64_decode_forgiving(input.as_bytes());
+        Cow::Owned(crate::bytes::text_from_vec(decoded))
     }
 
     fn name(&self) -> &'static str {
@@ -420,6 +461,33 @@ mod tests {
     fn test_base64_decode() {
         let t = Base64Decode;
         assert_eq!(t.transform("aGVsbG8="), "hello");
+    }
+
+    #[test]
+    fn base64_decode_ext_skips_what_is_no_digit() {
+        let t = Base64DecodeExt;
+        for (input, decoded) in [
+            (&b"YWJj??ZGVm"[..], &b"abcdef"[..]),
+            (b"YWJj\r\nZGVm", b"abcdef"),
+            (b"YQ", b"a"),
+            (b"YQ==", b"a"),
+            (b"YWI", b"ab"),
+            (b"YWI=", b"ab"),
+            (b"YWJjZ", b"abc"),
+            (b"/w.\xffCA", b"\xff\0\x80"),
+            (b"_wCA", b"\xff\0\x80"),
+            (b"-_-_", b"\xfb\xff\xbf"),
+            (b"Y=Q", b""),
+            (b"YWJjZ=", b""),
+            (b"Y==Q", b""),
+            (b"??", b""),
+        ] {
+            let input = crate::bytes::text(input);
+            let out = t.transform(&input);
+            assert_eq!(&*crate::bytes::request_bytes(&out), decoded, "{input:?}");
+        }
+        assert_eq!(t.transform("aGVs bG8"), "hello");
+        assert!(matches!(t.transform(""), Cow::Borrowed(_)));
     }
 
     #[test]

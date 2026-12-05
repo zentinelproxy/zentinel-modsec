@@ -370,6 +370,20 @@ impl Transaction {
         Ok(())
     }
 
+    /// Process the request line supplied as HTTP bytes, as v3's
+    /// `processURI(const char *uri, const char *method, const char *http_version)`.
+    ///
+    /// Invalid UTF-8 is retained with the engine's existing byte representation,
+    /// so byte-aware operators inspect it without replacement characters, as
+    /// with [`add_request_header_bytes`](Self::add_request_header_bytes).
+    pub fn process_uri_bytes(&mut self, uri: &[u8], method: &[u8], protocol: &[u8]) -> Result<()> {
+        self.process_uri(
+            &crate::bytes::text_cow(uri),
+            &crate::bytes::text_cow(method),
+            &crate::bytes::text_cow(protocol),
+        )
+    }
+
     /// Add a request header.
     pub fn add_request_header(&mut self, name: &str, value: &str) -> Result<()> {
         self.request.add_header(name, value);

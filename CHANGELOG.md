@@ -9,6 +9,10 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 ## [Unreleased]
 
+### Added
+
+- `Transaction::process_uri_bytes` accepts the request line as bytes, as v3's `processURI`, retaining invalid UTF-8 for byte-aware operators.
+
 ### Fixed
 
 - `RuleMessage::log_line` writes a byte that is not UTF-8 as one `\xHH`, as v3's `toHexIfNeeded` does, and counts it as one byte for the 200-byte cut of `data`. It wrote the three bytes of the engine's stand-in character (`\xef\x9f\xbf` for `\xff`), and the cut could split them.

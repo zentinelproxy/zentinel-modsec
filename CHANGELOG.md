@@ -18,11 +18,13 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 - Configured body limits and actions now take effect, with INBOUND_DATA_ERROR
   and OUTBOUND_DATA_ERROR exposed. Always set Reject or ProcessPartial with a
   limit: without an action, overflowing chunks are discarded without blocking.
+- A count target is reported under its ModSecurity v3 name, the target without its `&` (`ARGS`, `TX:score`, `TX:regex(^score)`), rather than the engine's variant name (`&Args`, `&Tx`) in `MATCHED_VAR_NAME` and match data. `VariableName::seclang_name` and `VariableSpec::counted_name` expose these names.
+- `status` sets the response status of a rule that redirects or drops, as in ModSecurity v3: `redirect` keeps a status from 301 to 307 and answers 302 otherwise, and `drop` keeps any status but 200. Both ignored it; `drop` without a status still answers 444.
+- The logging phase runs after an intervention, as in ModSecurity v3, so rules that report in phase 5 see a blocked request; the answer the transaction has stands. `allow:phase` and `allow:request` were read as `allow`: `allow:phase` now ends its phase, `allow:request` skips the request phases and ends the phase from phase 3 on, and a plain `allow` leaves the logging phase to run. An `allow` does nothing under `DetectionOnly`.
 
 ### Added
 
 - Let embedding applications resolve included and operator-data files and handle or reject unknown directives through ParserHost.
-
 - Accept request and response header bytes through the transaction API, retaining invalid UTF-8 for byte-aware operators.
 - Expose transaction-local audit mode and audit-part changes to embedding applications that write audit logs.
 - `MULTIPART_NAME`, `MULTIPART_FILENAME` and `MULTIPART_DUPLICATE_PART_HEADER`, as in ModSecurity v3. Rules naming them no longer fail to load.
@@ -30,23 +32,8 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 ### Fixed
 
 - `zentinel-modsec test` runs phase 2 for a request without `--body`, so a phase 2 rule over the method, query string or headers is no longer reported as allowed.
-- Load a `@pmFromFile` or `@pmf` phrase file that holds no phrase; its rule matches nothing, as in ModSecurity v3.
 - Load a `@pmFromFile` or `@pmf` phrase file that holds no phrase; its rule matches nothing, as in ModSecurity v3, and a warning at load names the file.
 - `@containsWord` matches only where no ASCII letter adjoins the word, as in ModSecurity v3; it was `@contains`, so `report` matched `reports`.
-### Performance
-
-- A `capture` rule clears only the `TX:0`..`TX:9` slots the transaction holds instead of looking up all ten.
-- The variable resolver takes a rule's target filter by value, so target names and values are not copied again on each call.
-- `RESPONSE_HEADERS_NAMES` resolves to the response header names; it was parsed but matched nothing.
-- `TIME`, `TIME_EPOCH`, `TIME_DAY`, `TIME_HOUR`, `TIME_MIN`, `TIME_SEC`, `TIME_WDAY`, `TIME_MON`, `TIME_YEAR` and `DURATION` have the values ModSecurity v3 gives them, in the local time zone; they were parsed but matched nothing. `DURATION` counts elapsed rather than CPU time. Adds a dependency on `chrono` (`clock` feature only).
-- A malformed XML attribute (`<a x=1>`, no value, a repeated name, an unclosed quote) sets `REQBODY_ERROR`, as libxml2 rejects the document; it was dropped and the rest of the body read as sound.
-
-### Changed
-
-- A count target is reported under its ModSecurity v3 name, the target without its `&` (`ARGS`, `TX:score`, `TX:regex(^score)`), rather than the engine's variant name (`&Args`, `&Tx`) in `MATCHED_VAR_NAME` and match data. `VariableName::seclang_name` and `VariableSpec::counted_name` expose these names.
-
-### Fixed
-
 - `t:urlDecodeUni` copies only the `%u` of an invalid or truncated `%uXXXX` escape and goes on decoding at the character after it, as v3 does. It copied up to four characters after the `%u` as they were, so a `+` or a valid escape among them stayed encoded.
 - `t:base64DecodeExt` decodes as v3's forgiving decoder: it skips every byte that is no digit of the standard or URL-safe alphabet and needs no padding. It left a value with a stray character or missing padding encoded.
 - `t:urlEncode` writes a space as `+`, keeps `*` and uses lower-case hex digits, as v3 does: `A z+*` is `A+z%2b*`, not `A%20z%2B%2A`.
@@ -55,16 +42,16 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 - `t:jsDecode` decodes octal escapes, `\a`, `\b`, `\f` and `\v`, drops a backslash before any other character and folds `\uff01`..`\uff5e` to ASCII, as v3 does. It left these escapes with their backslash.
 - `t:cssDecode` drops a backslash before a character that is no hex digit, a backslash before a line feed or at the end of the value, takes any whitespace after the digits as part of the escape and folds `\ff01`..`\ff5e` to ASCII, as v3 does.
 - `t:jsDecode` and `t:cssDecode` keep only the low byte of an escaped code point above 255 that is no fullwidth form of ASCII, as v3 does: `\u4f60` is `` ` ``. They wrote the UTF-8 of the character.
-
-### Fixed
-
 - `setsid`, `setuid`, `deprecatevar`, `exec`, `append` and `prepend` parse to their own `DataAction`, and `proxy`, `pause` and `xmlns` are left out of the rule's actions. They were parsed as `noauditlog`, which replaced an `auditlog` of the same rule. None of them is executed, as before, and each is now warned about at load.
 - A chain is one rule for `skip` and for `ctl:ruleRemoveById`/`ctl:ruleRemoveByTag`, as in ModSecurity v3. `skip` passed over the starter alone and ran its links as rules of their own, and a link carrying a removed tag was dropped from a running chain, which then took the next rule for its link.
+- `RESPONSE_HEADERS_NAMES` resolves to the response header names; it was parsed but matched nothing.
+- `TIME`, `TIME_EPOCH`, `TIME_DAY`, `TIME_HOUR`, `TIME_MIN`, `TIME_SEC`, `TIME_WDAY`, `TIME_MON`, `TIME_YEAR` and `DURATION` have the values ModSecurity v3 gives them, in the local time zone; they were parsed but matched nothing. `DURATION` counts elapsed rather than CPU time. Adds a dependency on `chrono` (`clock` feature only).
+- A malformed XML attribute (`<a x=1>`, no value, a repeated name, an unclosed quote) sets `REQBODY_ERROR`, as libxml2 rejects the document; it was dropped and the rest of the body read as sound.
 
-### Changed
+### Performance
 
-- `status` sets the response status of a rule that redirects or drops, as in ModSecurity v3: `redirect` keeps a status from 301 to 307 and answers 302 otherwise, and `drop` keeps any status but 200. Both ignored it; `drop` without a status still answers 444.
-- The logging phase runs after an intervention, as in ModSecurity v3, so rules that report in phase 5 see a blocked request; the answer the transaction has stands. `allow:phase` and `allow:request` were read as `allow`: `allow:phase` now ends its phase, `allow:request` skips the request phases and ends the phase from phase 3 on, and a plain `allow` leaves the logging phase to run. An `allow` does nothing under `DetectionOnly`.
+- A `capture` rule clears only the `TX:0`..`TX:9` slots the transaction holds instead of looking up all ten.
+- The variable resolver takes a rule's target filter by value, so target names and values are not copied again on each call.
 
 ## [0.14.2] - 2026-12-03
 

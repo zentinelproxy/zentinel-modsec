@@ -1,7 +1,9 @@
 //! Decoding transformations.
 
+use super::unicode_map::UnicodeMap;
 use super::Transformation;
 use std::borrow::Cow;
+use std::sync::Arc;
 
 /// The value of an ASCII hex digit.
 pub(super) fn hex_value(c: u8) -> Option<u8> {
@@ -11,11 +13,12 @@ pub(super) fn hex_value(c: u8) -> Option<u8> {
 /// Non-strict URL decoding on the request's bytes, as ModSecurity decodes
 /// (v3 `utils::urldecode_nonstrict_inplace`, `UrlDecodeUni::inplace`): `%XX`
 /// is the byte it names, an invalid or truncated escape is kept as it is, `+`
-/// is a space, and with `unicode`, `%uXXXX` is decoded too. Decoded bytes that do not
+/// is a space, and with `unicode`, `%uXXXX` is decoded too, to the byte
+/// `map` gives the code point if it gives one. Decoded bytes that do not
 /// form UTF-8 are kept as themselves (crate::bytes), so neither the rest of
 /// the value nor `@validateUtf8Encoding` loses them. `None` when nothing was
 /// decoded.
-fn url_decode(input: &str, unicode: bool) -> Option<String> {
+fn url_decode(input: &str, unicode: bool, map: Option<&UnicodeMap>) -> Option<String> {
     let raw = crate::bytes::request_bytes(input);
     let b = &*raw;
     let mut out = Vec::with_capacity(b.len());
@@ -44,6 +47,14 @@ fn url_decode(input: &str, unicode: bool) -> Option<String> {
                     })
                 })
                 .flatten();
+            // v3 consults the map for every code point first
+            // (url_decode_uni.cc:56-81)
+            if let Some(byte) = code.and_then(|c| map?.get(c)) {
+                out.push(byte);
+                changed = true;
+                i += 6;
+                continue;
+            }
             let code = code.map(|c| {
                 if (0xff01..=0xff5e).contains(&c) {
                     c - 0xfee0
@@ -92,7 +103,7 @@ pub struct UrlDecode;
 
 impl Transformation for UrlDecode {
     fn transform<'a>(&self, input: &'a str) -> Cow<'a, str> {
-        url_decode(input, false).map_or(Cow::Borrowed(input), Cow::Owned)
+        url_decode(input, false, None).map_or(Cow::Borrowed(input), Cow::Owned)
     }
 
     // Only `%` and `+` are changed.
@@ -111,7 +122,7 @@ pub struct UrlDecodeUni;
 
 impl Transformation for UrlDecodeUni {
     fn transform<'a>(&self, input: &'a str) -> Cow<'a, str> {
-        url_decode(input, true).map_or(Cow::Borrowed(input), Cow::Owned)
+        url_decode(input, true, None).map_or(Cow::Borrowed(input), Cow::Owned)
     }
 
     // Every character but `%` and `+` is copied.
@@ -121,6 +132,25 @@ impl Transformation for UrlDecodeUni {
 
     fn name(&self) -> &'static str {
         "urlDecodeUni"
+    }
+}
+
+/// `t:urlDecodeUni` with the unicode map `SecUnicodeMapFile` loaded: a
+/// `%uXXXX` the map has a byte for is that byte, any other is decoded as
+/// [`UrlDecodeUni`] decodes it (v3 `url_decode_uni.cc`).
+pub(crate) struct MappedUrlDecodeUni(pub(crate) Arc<UnicodeMap>);
+
+impl Transformation for MappedUrlDecodeUni {
+    fn transform<'a>(&self, input: &'a str) -> Cow<'a, str> {
+        url_decode(input, true, Some(&self.0)).map_or(Cow::Borrowed(input), Cow::Owned)
+    }
+
+    fn leaves_unchanged(&self, input: &str) -> bool {
+        UrlDecodeUni.leaves_unchanged(input)
+    }
+
+    fn name(&self) -> &'static str {
+        UrlDecodeUni.name()
     }
 }
 

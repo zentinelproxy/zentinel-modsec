@@ -39,6 +39,12 @@ pub struct RequestData {
     pub files_sizes: HashMapCollection,
     /// Total size in bytes of all uploaded files. Backs `FILES_COMBINED_SIZE`.
     pub files_combined_size: u64,
+    /// Name of every multipart part (key = value = part name). Backs
+    /// `MULTIPART_NAME`.
+    pub multipart_names: HashMapCollection,
+    /// Filename of every multipart part that has one (key = part name).
+    /// Backs `MULTIPART_FILENAME`.
+    pub multipart_filenames: HashMapCollection,
     /// What the multipart processor's strict checks found, backing the
     /// `MULTIPART_*` flag variables; `None` when it did not run.
     pub multipart: Option<super::MultipartFlags>,
@@ -173,7 +179,10 @@ impl RequestData {
     ///
     /// Populates `args_post` from form fields, `files` and `files_sizes` from
     /// file parts, `multipart_part_headers` with every part header line keyed
-    /// by the part name (ModSecurity `MULTIPART_PART_HEADERS` semantics), and
+    /// by the part name (ModSecurity `MULTIPART_PART_HEADERS` semantics),
+    /// `multipart_names` and `multipart_filenames` with the name of every
+    /// part and the filename of every file part (`MULTIPART_NAME`,
+    /// `MULTIPART_FILENAME`), and
     /// `multipart` with what the strict checks found (the `MULTIPART_*`
     /// variables). An error is recorded in `body_error`, as v3 records it
     /// (`REQBODY_ERROR`); the arguments read before it are kept. Returns
@@ -188,11 +197,15 @@ impl RequestData {
             self.multipart_part_headers.add(name, line);
         }
         for part in mp.parts {
+            self.multipart_names
+                .add(part.name.clone(), part.name.clone());
             match part.filename {
                 Some(filename) => {
                     let size = part.value.len() as u64;
                     self.files_sizes.add(part.name.clone(), size.to_string());
                     self.files_combined_size += size;
+                    self.multipart_filenames
+                        .add(part.name.clone(), filename.clone());
                     self.files.add(part.name, filename);
                 }
                 None => self

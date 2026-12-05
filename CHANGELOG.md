@@ -16,10 +16,10 @@ rule it names; `^` and `$` in `@rx` and in regex key selections now match at
 every line of a value, not only at its ends; without `SecUnicodeMapFile`,
 `t:urlDecodeUni` now decodes `%uXXXX` to its low byte, so `%u2019` is no longer
 an apostrophe, and a configuration whose `SecUnicodeMapFile` v3 refuses no
-longer loads; `@verifyCC` and `@verifySSN` now match, so negated ones no longer
-match every value; `compile_operator` returns an error for a malformed
-`@validateByteRange` entry, and entries such as `48-57abc` are now read as
-ranges.
+longer loads; `@verifyCC`, `@verifySSN` and `@verifyCPF` now match, so negated
+ones no longer match every value; `compile_operator` returns an error for a
+malformed `@validateByteRange` entry, and entries such as `48-57abc` are now
+read as ranges.
 
 ### Changed
 
@@ -31,6 +31,7 @@ ranges.
 - `compile_operator` returns an error for a `@validateByteRange` entry ModSecurity v3 rejects (`256`, `1-`, `x`, `5-2`, an empty entry), as `ValidateByteRangeOperator::try_new` does; `new` skips it. A rule file with one still loads: the entry is reported at load, naming the rule and the entry, and skipped as before, where v3 fails the rule. An argument expanded from a macro with a rejected entry leaves the rule unmatched, as an `@rx` pattern that does not compile does. An entry v3 reads with text after its digits (`48-57abc`, ` 65 - 90`, `1-2-3`) is read as v3 reads it, as 48-57, 65-90 and 1-2; it was skipped, so a byte in such a range no longer makes the rule match.
 - `@verifyCC` finds a card number as ModSecurity v3 does. It parsed but never matched, so `!@verifyCC` matched every value. Its argument is a regular expression, searched from every offset of the value, and the first match whose digits pass the Luhn check is the match (`TX:0` with `capture`). The pattern is compiled as `@rx` compiles it; one the engine cannot compile (a look-behind) is reported at load and the rule never matches.
 - `@verifySSN` finds a US social security number as ModSecurity v3 does. It parsed but never matched, so `!@verifySSN` matched every value. Its argument is a regular expression, searched in each suffix of the value in turn, and every group of every match is a candidate, the last first. The first candidate with nine digits that are not one digit or one ascending run, with an area other than 000, 666 and 740 to 999, a group other than 00 and a serial other than 0000, is the match (`TX:0` with `capture`). The pattern is compiled as for `@verifyCC`. Searching every suffix to its end takes time quadratic in the length of the value, as in v3; each offset is searched once at most instead, with the same result, unless the pattern has a Unicode word boundary.
+- `@verifyCPF` finds a Brazilian CPF number as ModSecurity v3 does. It parsed but never matched, so `!@verifyCPF` matched every value. Candidates are found as for `@verifySSN`, and the first whose first eleven digits end in the two check digits of the nine before, and are none of v3's placeholder numbers (`111.111.111-11`, `012.345.678-90`, ...), is the match (`TX:0` with `capture`).
 
 ### Added
 

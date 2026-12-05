@@ -49,6 +49,7 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 - `t:urlDecodeUni` copies only the `%u` of an invalid or truncated `%uXXXX` escape and goes on decoding at the character after it, as v3 does. It copied up to four characters after the `%u` as they were, so a `+` or a valid escape among them stayed encoded.
 - `t:base64DecodeExt` decodes as v3's forgiving decoder: it skips every byte that is no digit of the standard or URL-safe alphabet and needs no padding. It left a value with a stray character or missing padding encoded.
+- `t:urlEncode` writes a space as `+`, keeps `*` and uses lower-case hex digits, as v3 does: `A z+*` is `A+z%2b*`, not `A%20z%2B%2A`.
 
 ## [0.14.2] - 2026-12-03
 

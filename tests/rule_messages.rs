@@ -115,3 +115,34 @@ SecRule ARGS:r "@streq milk" "t:none"
         }
     }
 }
+
+/// A byte that is not UTF-8 is logged as v3's `toHexIfNeeded` writes it, one
+/// `\xHH`, and counts as one byte for the 200-byte cut of `data` (`limitTo`).
+#[test]
+fn a_byte_that_is_not_utf8_is_logged_as_itself() {
+    let rules = r#"SecRuleEngine On
+SecRule REQUEST_HEADERS:X-Test "@rx \xff" "id:1,phase:1,pass,msg:'Saw %{MATCHED_VAR}',logdata:'%{MATCHED_VAR}'"
+"#;
+    let engine = ModSecurity::from_string(rules).unwrap();
+    let line = |value: &[u8]| {
+        let mut tx = engine.new_transaction();
+        tx.process_uri("/", "GET", "HTTP/1.1").unwrap();
+        tx.add_request_header_bytes(b"X-Test", value).unwrap();
+        tx.process_request_headers().unwrap();
+        tx.messages()[0].log_line()
+    };
+    assert_eq!(
+        line(b"a\xffb"),
+        r#"[id "1"] [rev ""] [msg "Saw a\xffb"] [data "a\xffb"] [severity "0"] [ver ""] [maturity "0"] [accuracy "0"]"#
+    );
+    let mut long = vec![b'a'; 199];
+    long.extend_from_slice(b"\xffb");
+    assert!(
+        line(&long).contains(&format!(
+            r#"[data "{}\xff (1 characters omitted)"]"#,
+            "a".repeat(199)
+        )),
+        "{}",
+        line(&long)
+    );
+}

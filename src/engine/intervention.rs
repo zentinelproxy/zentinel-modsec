@@ -2,6 +2,7 @@
 
 use super::phase::Phase;
 use crate::actions::RuleMetadata;
+use std::borrow::Cow;
 
 /// An intervention (blocking decision) from rule processing.
 #[derive(Debug, Clone)]
@@ -313,7 +314,8 @@ impl RuleMessage {
     /// (`limitTo`) and, with `rev`, `ver` and the tags, escaped by
     /// `toHexIfNeeded` with `"` and `\` among the bytes written `\xHH`. The
     /// line then goes through `toHexIfNeeded` as `RuleMessage::log` sends it,
-    /// so it is one line of printable ASCII. An absent number is 0, as v3's
+    /// so it is one line of printable ASCII. A byte that is not UTF-8 is
+    /// one byte, cut and escaped as itself. An absent number is 0, as v3's
     /// defaults. The file, line, hostname, URI, unique id and reference v3
     /// adds are the embedding application's.
     pub fn log_line(&self) -> String {
@@ -328,17 +330,18 @@ impl RuleMessage {
             out.push_str(value);
             out.push_str("\"]");
         };
-        let quoted =
-            |value: Option<&str>| to_hex_if_needed(value.unwrap_or_default().as_bytes(), true);
+        // A byte that is not UTF-8 is escaped as itself, not as the three
+        // bytes of its stand-in (crate::bytes)
+        fn bytes(value: Option<&str>) -> Cow<'_, [u8]> {
+            crate::bytes::request_bytes(value.unwrap_or_default())
+        }
+        let quoted = |value: Option<&str>| to_hex_if_needed(&bytes(value), true);
         field("id", self.rule_id.as_deref().unwrap_or("0"));
         field("rev", &quoted(self.rev.as_deref()));
         field("msg", self.msg.as_deref().unwrap_or_default());
         field(
             "data",
-            &to_hex_if_needed(
-                &limit_to(200, self.data.as_deref().unwrap_or_default()),
-                true,
-            ),
+            &to_hex_if_needed(&limit_to(200, &bytes(self.data.as_deref())), true),
         );
         field("severity", &self.severity.unwrap_or(0).to_string());
         field("ver", &quoted(self.ver.as_deref()));
@@ -347,14 +350,13 @@ impl RuleMessage {
         for tag in &self.tags {
             field("tag", &quoted(Some(tag)));
         }
-        to_hex_if_needed(out.as_bytes(), false)
+        to_hex_if_needed(&crate::bytes::request_bytes(&out), false)
     }
 }
 
 /// v3's `utils::string::limitTo`: the first `amount` bytes, and
 /// ` (N characters omitted)` for the N bytes after them.
-fn limit_to(amount: usize, value: &str) -> Vec<u8> {
-    let bytes = value.as_bytes();
+fn limit_to(amount: usize, bytes: &[u8]) -> Vec<u8> {
     if bytes.len() <= amount {
         return bytes.to_vec();
     }

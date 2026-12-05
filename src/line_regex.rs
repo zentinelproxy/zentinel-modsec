@@ -169,6 +169,12 @@ pub(crate) struct LineRegex {
 }
 
 impl LineRegex {
+    /// `pattern` parsed and compiled with `syntax`.
+    pub(crate) fn new(pattern: &str, syntax: Syntax) -> Result<Self, regex::Error> {
+        let hir = syntax.parse(pattern)?;
+        Self::build(pattern, syntax, LineAnchors::of(&hir))
+    }
+
     /// `pattern` compiled with `syntax`, its `anchors` read from its parse
     /// with the same `syntax`: with multi-line for a haystack with a line
     /// feed when it has line anchors, and without for any other.

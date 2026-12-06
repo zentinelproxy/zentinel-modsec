@@ -24,6 +24,7 @@ now match at every line of a value, not only at its ends.
 
 - `MULTIPART_FILENAME_CHARSET` and `MULTIPART_FILENAME_LANGUAGE`, keyed by part name, from the charset and language of an RFC 2231 `filename*=charset'language'value`, as in ModSecurity v3. They are set only when the filename comes from `filename*`, the language only when not empty. Rules naming them no longer fail to load.
 - `SecComponentSignature` keeps its name, and `CompiledRuleset::components` lists the names in the order written, for an embedding log writer's audit log producer section, as ModSecurity v3 writes them. The directive was skipped; one without a value or with more than one is still skipped, now with a warning. Code that matches on `Directive` without a wildcard arm must handle the new `Directive::SecComponentSignature` variant.
+- `Transaction::engine_mode` is public: the mode in force after `ctl:ruleEngine`, which ModSecurity v3 gives an audit log writer through `Transaction::getRuleEngineState`.
 - `CompiledRule::full_match_setvars` holds the `setvar` actions a `SecRuleUpdateActionById` adds to the rule; code that builds `CompiledRule` literals must set it, usually to `Vec::new()`. The parsed action types implement `PartialEq`.
 
 ## [0.16.0] - 2026-12-05

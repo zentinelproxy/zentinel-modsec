@@ -11,7 +11,8 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 Read **Changed** before upgrading: `SecRuleUpdateActionById`, which was ignored,
 now takes effect, and an update without a disruptive action turns off the
-blocking of the rule it names.
+blocking of the rule it names; `^` and `$` in `@rx` and in regex key selections
+now match at every line of a value, not only at its ends.
 
 ### Changed
 

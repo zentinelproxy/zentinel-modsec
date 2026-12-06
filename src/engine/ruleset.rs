@@ -185,6 +185,8 @@ pub struct CompiledRuleset {
     initial_state: Option<InitialState>,
     /// A plan for every rule, by phase and position.
     plans: HashMap<Phase, Vec<RulePlan>>,
+    /// The `SecComponentSignature` names, in the order written.
+    components: Vec<String>,
 }
 
 /// Rule engine operating mode.
@@ -213,6 +215,7 @@ impl CompiledRuleset {
             body_config: super::body::BodyConfig::default(),
             initial_state: None,
             plans: HashMap::new(),
+            components: Vec::new(),
         }
     }
 
@@ -275,6 +278,7 @@ impl CompiledRuleset {
                         ParserRuleEngineMode::DetectionOnly => RuleEngineMode::DetectionOnly,
                     };
                 }
+                Directive::SecComponentSignature(name) => ruleset.components.push(name),
                 Directive::SecRequestBodyAccess(value) => {
                     ruleset.body_config.request_access = value
                 }
@@ -521,6 +525,13 @@ impl CompiledRuleset {
     /// Get engine mode.
     pub fn engine_mode(&self) -> RuleEngineMode {
         self.engine_mode
+    }
+
+    /// The names `SecComponentSignature` gives the rule set's components, in
+    /// the order written, for the audit log's producer section as v3 writes
+    /// it (`Transaction::toJSON` in `src/transaction.cc`).
+    pub fn components(&self) -> &[String] {
+        &self.components
     }
 
     /// Get a marker's position within one phase.

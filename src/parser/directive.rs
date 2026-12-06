@@ -54,6 +54,9 @@ pub enum Directive {
     SecResponseBodyMimeType(Vec<String>),
     /// Clear the configured response media types.
     SecResponseBodyMimeTypesClear,
+    /// SecComponentSignature directive - a name for the rule set's
+    /// components, which v3 writes into the audit log.
+    SecComponentSignature(String),
     /// Include directive - include another file.
     Include(PathBuf),
     /// Unknown directive (logged and skipped).

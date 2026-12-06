@@ -10,7 +10,9 @@ log. Upstream drives it with go-ftw against a live server.
 
 `crs_regression_corpus` loads `crs-setup.conf` and `rules/*.conf` from the
 checkout, plus the setup the corpus documents (rule 900005: `DetectionOnly`,
-paranoia level 4). For each stage it builds a transaction from the request,
+paranoia level 4) and the `SecUnicodeMapFile unicode.mapping 20127` of
+ModSecurity's `modsecurity.conf-recommended`, which the ModSecurity images
+upstream tests against load (`tests/data/unicode.mapping`, from ModSecurity v3). For each stage it builds a transaction from the request,
 runs phases 1 and 2, and compares `matched_rules()` with the expectation. A
 stage passes when every expected ID is present and no forbidden ID is.
 
@@ -22,7 +24,7 @@ The run prints the pass count, the files with the most failures, and the rule
 IDs most often missing or spurious:
 
 ```
-CRS regression corpus: 5060/5184 passing (97.6%), 41 skipped
+CRS regression corpus: 5063/5184 passing (97.7%), 41 skipped
 ```
 
 The test then asserts `pass == MIN_PASSING`. Both directions fail: a loss is a

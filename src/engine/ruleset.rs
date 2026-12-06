@@ -3,14 +3,15 @@
 use crate::actions::{
     execute_actions_without_metadata, rule_metadata, ActionResult, RuleMetadata, SetVarOp,
 };
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::operators::{compile_operator, NoMatchOperator, Operator, PmOperator};
 use crate::parser::{
     Action, DataAction, Directive, DisruptiveAction, FlowAction, MetadataAction, OperatorName,
     OperatorSpec, Parser, RuleEngineMode as ParserRuleEngineMode, RuleIdSelector, Selection,
-    UpdateTargetById, UpdateTargetByMetadata, VariableName, VariableSpec, XmlTarget,
+    UnicodeMapFile, UpdateTargetById, UpdateTargetByMetadata, VariableName, VariableSpec,
+    XmlTarget,
 };
-use crate::transformations::TransformationPipeline;
+use crate::transformations::{TransformationPipeline, UnicodeMap};
 
 use super::operand_macro;
 use super::phase::Phase;
@@ -253,6 +254,11 @@ impl CompiledRuleset {
         // consults them when a rule is evaluated). Removals are resolved up
         // front so removed rules are never compiled; target updates are
         // applied after the compile loop.
+        // The unicode map is the rule set's: `t:urlDecodeUni` in a rule
+        // written before `SecUnicodeMapFile` consults it too, as v3 looks it
+        // up in the rule set when the transformation runs.
+        let unicode_map = load_unicode_map(&directives)?;
+
         let excluded = excluded_rules(&directives);
         let mut target_updates: Vec<TargetUpdate> = Vec::new();
         let mut unresolvable_operands: BTreeMap<String, usize> = BTreeMap::new();
@@ -310,7 +316,8 @@ impl CompiledRuleset {
                     let id = extract_id(&rule.actions);
                     let is_chain = has_chain(&rule.actions);
 
-                    let transformations = extract_transformations(&rule.actions)?;
+                    let transformations =
+                        extract_transformations(&rule.actions, unicode_map.as_ref())?;
 
                     report_unimplemented_variables(&rule.variables, &id);
                     report_invalid_key_regexes(&rule.variables, &id);
@@ -398,7 +405,8 @@ impl CompiledRuleset {
                     // SecAction is like a rule that always matches
                     let phase = extract_phase(&sec_action.actions);
                     let id = extract_id(&sec_action.actions);
-                    let transformations = extract_transformations(&sec_action.actions)?;
+                    let transformations =
+                        extract_transformations(&sec_action.actions, unicode_map.as_ref())?;
 
                     // Create a rule with unconditional match operator
                     let operator_spec = OperatorSpec {
@@ -469,7 +477,7 @@ impl CompiledRuleset {
         report_unmatched_action_updates(&action_updates, &updated_rules);
         // After the target updates: v3 selects a rule by its own tags and
         // message only (`containsTag`, `containsMsg`), not by an update's.
-        apply_action_updates(&mut ruleset, updated_rules);
+        apply_action_updates(&mut ruleset, updated_rules, unicode_map.as_ref());
         ruleset.rules.resolve_skip_targets();
         report_unresolvable_operands(&unresolvable_operands);
 
@@ -827,7 +835,14 @@ fn report_unmatched_action_updates(updates: &HashMap<u64, Vec<Action>>, updated:
 /// - `setvar` runs once the rule, with its whole chain, has matched;
 /// - `capture` and `multiMatch` do nothing, as v3 reads them from the rule's
 ///   own actions only (`RuleWithActions::RuleWithActions`, 96-102).
-fn apply_action_updates(ruleset: &mut CompiledRuleset, updated: Vec<UpdatedRule>) {
+///
+/// `unicode_map` is the rule set's, which a `t:urlDecodeUni` in an update
+/// consults as the rule's own does.
+fn apply_action_updates(
+    ruleset: &mut CompiledRuleset,
+    updated: Vec<UpdatedRule>,
+    unicode_map: Option<&Arc<UnicodeMap>>,
+) {
     for updated in updated {
         let Some(rule) = ruleset
             .rules
@@ -837,7 +852,7 @@ fn apply_action_updates(ruleset: &mut CompiledRuleset, updated: Vec<UpdatedRule>
         else {
             continue;
         };
-        if let Err(error) = apply_action_update(rule, &updated) {
+        if let Err(error) = apply_action_update(rule, &updated, unicode_map) {
             tracing::warn!(
                 rule_id = rule.id.as_deref().unwrap_or_default(),
                 %error,
@@ -847,7 +862,11 @@ fn apply_action_updates(ruleset: &mut CompiledRuleset, updated: Vec<UpdatedRule>
     }
 }
 
-fn apply_action_update(rule: &mut CompiledRule, updated: &UpdatedRule) -> Result<()> {
+fn apply_action_update(
+    rule: &mut CompiledRule,
+    updated: &UpdatedRule,
+    unicode_map: Option<&Arc<UnicodeMap>>,
+) -> Result<()> {
     let defaults = &updated.defaults;
     let mut actions = rule.actions.clone();
     let mut own_actions = Vec::new();
@@ -927,7 +946,7 @@ fn apply_action_update(rule: &mut CompiledRule, updated: &UpdatedRule) -> Result
     actions.extend(disruptive);
     actions.extend(transformations);
 
-    rule.transformations = extract_transformations(&actions)?;
+    rule.transformations = extract_transformations(&actions, unicode_map)?;
     rule.on_match = execute_actions_without_metadata(&actions, None);
     rule.metadata = rule_metadata(&actions);
     rule.metadata.tags.extend(tags);
@@ -1418,8 +1437,56 @@ fn has_chain(actions: &[Action]) -> bool {
         .any(|a| matches!(a, Action::Flow(FlowAction::Chain)))
 }
 
+/// Load the map of the last `SecUnicodeMapFile`, as v3's
+/// `ConfigUnicodeMap::loadConfig` does (`src/rules_set_properties.cc`). A
+/// file that cannot be read or is empty is an error, as in v3.
+fn load_unicode_map(directives: &[Directive]) -> Result<Option<Arc<UnicodeMap>>> {
+    let mut unicode_map = None;
+    for directive in directives {
+        let Directive::SecUnicodeMapFile(UnicodeMapFile {
+            path,
+            code_page,
+            location,
+        }) = directive
+        else {
+            continue;
+        };
+        let loaded = UnicodeMap::load(path, *code_page).map_err(|source| {
+            Error::parse(
+                format!(
+                    "SecUnicodeMapFile: cannot read {}: {source}",
+                    path.display()
+                ),
+                location.to_string(),
+            )
+        })?;
+        if loaded.map.is_none() {
+            tracing::warn!(
+                path = %path.display(),
+                code_page,
+                %location,
+                "SecUnicodeMapFile: ModSecurity v3 consults the map only for a \
+                 positive code page; t:urlDecodeUni uses no map"
+            );
+        } else if !loaded.code_page_found {
+            tracing::warn!(
+                path = %path.display(),
+                code_page,
+                %location,
+                "SecUnicodeMapFile: the file has no section for the code page; \
+                 only the full stops of RFC 3490 are mapped"
+            );
+        }
+        unicode_map = loaded.map.map(Arc::new);
+    }
+    Ok(unicode_map)
+}
+
 /// Extract and compile transformation pipeline.
-fn extract_transformations(actions: &[Action]) -> Result<TransformationPipeline> {
+fn extract_transformations(
+    actions: &[Action],
+    unicode_map: Option<&Arc<UnicodeMap>>,
+) -> Result<TransformationPipeline> {
     let mut names = Vec::new();
     for action in actions {
         if let Action::Transformation(t) = action {
@@ -1429,7 +1496,7 @@ fn extract_transformations(actions: &[Action]) -> Result<TransformationPipeline>
     if names.is_empty() {
         Ok(TransformationPipeline::new())
     } else {
-        TransformationPipeline::from_names(&names)
+        TransformationPipeline::from_names_with_unicode_map(&names, unicode_map)
     }
 }
 

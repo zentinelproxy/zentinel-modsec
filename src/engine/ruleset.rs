@@ -850,21 +850,6 @@ fn apply_action_updates(ruleset: &mut CompiledRuleset, updated: Vec<UpdatedRule>
 fn apply_action_update(rule: &mut CompiledRule, updated: &UpdatedRule) -> Result<()> {
     let defaults = &updated.defaults;
     let mut actions = rule.actions.clone();
-    if updated
-        .update
-        .iter()
-        .any(|action| !matches!(action, Action::Transformation(_)))
-    {
-        if !updated
-            .update
-            .iter()
-            .any(|action| matches!(action, Action::Disruptive(_)))
-        {
-            warn_blocking_action_removed(rule, updated.id);
-        }
-        actions.retain(|action| !matches!(action, Action::Disruptive(_)));
-    }
-
     let mut own_actions = Vec::new();
     let mut disruptive = Vec::new();
     let mut transformations = Vec::new();
@@ -896,6 +881,33 @@ fn apply_action_update(rule: &mut CompiledRule, updated: &UpdatedRule) -> Result
         }
     }
 
+    if updated
+        .update
+        .iter()
+        .any(|action| !matches!(action, Action::Transformation(_)))
+    {
+        let id = updated.id;
+        let reason = match disruptive.as_slice() {
+            [] => Some(format!("gives rule {id} no disruptive action")),
+            [Action::Disruptive(resolved)]
+                if !is_blocking(resolved)
+                    && updated
+                        .update
+                        .contains(&Action::Disruptive(DisruptiveAction::Block)) =>
+            {
+                Some(format!(
+                    "has a `block` that resolves to `{}` through SecDefaultAction",
+                    disruptive_name(resolved)
+                ))
+            }
+            _ => None,
+        };
+        if let Some(reason) = reason {
+            warn_blocking_action_removed(rule, id, &reason);
+        }
+        actions.retain(|action| !matches!(action, Action::Disruptive(_)));
+    }
+
     // Where the rule's own actions start, after those it inherited. The
     // parser puts the defaults the rule does not override first, in their
     // order, so they are the longest run of `defaults`, in order, at the
@@ -924,28 +936,55 @@ fn apply_action_update(rule: &mut CompiledRule, updated: &UpdatedRule) -> Result
     Ok(())
 }
 
-/// Warn that an update without a disruptive action takes away the blocking
-/// action of rule `id`: its own, or the one it inherited from
-/// `SecDefaultAction`, which the parser has merged into its actions.
-/// ModSecurity v3 drops it as well, but a tuning line such as
-/// `SecRuleUpdateActionById 949110 "nolog"` did nothing while the directive
-/// was ignored, so a ruleset that had one would stop blocking unnoticed.
-fn warn_blocking_action_removed(rule: &CompiledRule, id: u64) {
+/// Warn that an update takes away the blocking action of rule `id`, its own
+/// or the one it inherited from `SecDefaultAction`, which the parser has
+/// merged into its actions. `reason` says how: the update has no disruptive
+/// action, or its `block` resolves to a phase default that does not block
+/// (`pass` in CRS's anomaly scoring mode). ModSecurity v3 drops the action as
+/// well, but a tuning line such as `SecRuleUpdateActionById 949110 "nolog"`
+/// did nothing while the directive was ignored, so a ruleset that had one
+/// would stop blocking unnoticed.
+fn warn_blocking_action_removed(rule: &CompiledRule, id: u64, reason: &str) {
     for action in &rule.actions {
-        let action = match action {
-            Action::Disruptive(DisruptiveAction::Deny) => "deny",
-            Action::Disruptive(DisruptiveAction::Drop) => "drop",
-            Action::Disruptive(DisruptiveAction::Redirect(_)) => "redirect",
-            Action::Disruptive(DisruptiveAction::Block) => "block",
-            _ => continue,
+        let Action::Disruptive(action) = action else {
+            continue;
         };
+        if !is_blocking(action) {
+            continue;
+        }
+        let action = disruptive_name(action);
         tracing::warn!(
             rule_id = id,
             action,
-            "SecRuleUpdateActionById gives rule {id} no disruptive action, so it \
-             takes away the rule's `{action}`, as ModSecurity v3 does; the rule \
-             no longer blocks"
+            "SecRuleUpdateActionById {reason}, so it takes away the rule's \
+             `{action}`, as ModSecurity v3 does; the rule no longer blocks"
         );
+    }
+}
+
+/// Whether `action` interrupts the transaction. An unresolved `block` counts,
+/// as the rule's own `block` is reported with the action it names.
+fn is_blocking(action: &DisruptiveAction) -> bool {
+    matches!(
+        action,
+        DisruptiveAction::Deny
+            | DisruptiveAction::Drop
+            | DisruptiveAction::Redirect(_)
+            | DisruptiveAction::Block
+    )
+}
+
+/// The SecLang name of `action`.
+fn disruptive_name(action: &DisruptiveAction) -> &'static str {
+    match action {
+        DisruptiveAction::Deny => "deny",
+        DisruptiveAction::Block => "block",
+        DisruptiveAction::Pass => "pass",
+        DisruptiveAction::Allow => "allow",
+        DisruptiveAction::AllowPhase => "allow:phase",
+        DisruptiveAction::AllowRequest => "allow:request",
+        DisruptiveAction::Redirect(_) => "redirect",
+        DisruptiveAction::Drop => "drop",
     }
 }
 

@@ -304,6 +304,24 @@ fn an_update_that_removes_a_blocking_action_warns() {
     }
 }
 
+/// `block` in an update takes the phase's `SecDefaultAction` disruptive
+/// action, as v3's `Block::evaluate` does. Where that is `pass`, as in CRS's
+/// anomaly scoring mode, the update stops the rule from blocking just as one
+/// without a disruptive action does, which is reported the same way.
+#[test]
+fn an_update_whose_block_resolves_to_pass_warns() {
+    let rules = "SecRuleEngine On\n\
+         SecDefaultAction \"phase:2,log,pass\"\n\
+         SecRule ARGS \"@contains attack\" \"id:1,phase:2,deny\"\n\
+         SecRuleUpdateActionById 1 block";
+    let log = load_log(rules);
+    assert!(log.contains("rule_id=1"), "{log}");
+    assert!(log.contains("`deny`"), "{log}");
+    assert!(log.contains("`block` that resolves to `pass`"), "{log}");
+    assert!(log.contains("no longer blocks"), "{log}");
+    assert!(!blocked(rules, "/?q=attack"));
+}
+
 #[test]
 fn an_update_that_keeps_the_rule_blocking_or_passing_does_not_warn() {
     let pass = "SecRuleEngine On\n\
@@ -312,6 +330,10 @@ fn an_update_that_keeps_the_rule_blocking_or_passing_does_not_warn() {
         format!("{DENY}SecRuleUpdateActionById 1 \"deny,nolog\""),
         format!("{DENY}SecRuleUpdateActionById 1 \"t:lowercase\""),
         format!("{pass}SecRuleUpdateActionById 1 nolog"),
+        format!("{pass}SecDefaultAction \"phase:2,log,pass\"\nSecRuleUpdateActionById 1 block"),
+        format!(
+            "SecDefaultAction \"phase:2,log,deny\"\n{DENY}SecRuleUpdateActionById 1 \"block,nolog\""
+        ),
     ] {
         let log = load_log(&rules);
         assert!(!log.contains("SecRuleUpdateActionById"), "{rules}: {log}");

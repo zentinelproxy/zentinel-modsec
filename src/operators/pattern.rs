@@ -17,7 +17,8 @@ use once_cell::sync::OnceCell;
 /// match at the start and end of each line, a line ending at a line feed as
 /// PCRE's default newline has it; `\A` and `\z` anchor to the whole value.
 /// As in PCRE, `^` does not match after a newline that ends the value (see
-/// [`LineRegex`]). The pattern runs over the value's bytes, so `\xe2\x80\x99` in a CRS pattern is the three bytes of `’`
+/// `LineRegex` in src/line_regex.rs). The pattern runs over the value's
+/// bytes, so `\xe2\x80\x99` in a CRS pattern is the three bytes of `’`
 /// rather than U+00E2 and two control characters; `\w`, `\d`, `\s`, `\b` and
 /// `(?i)` are ASCII; and `.` is any byte, a newline included. A byte the
 /// decoders kept because it was not UTF-8 is matched as that byte

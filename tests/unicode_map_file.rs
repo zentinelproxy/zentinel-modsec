@@ -115,14 +115,21 @@ fn a_code_page_the_file_does_not_list_maps_only_the_full_stops() {
 #[test]
 fn a_missing_map_file_fails_the_load() {
     let error = load_error(None, "20127");
-    assert!(error.contains("unicode.mapping"), "{error}");
+    assert!(
+        error.contains("SecUnicodeMapFile: cannot read")
+            && error.contains("unicode.mapping")
+            && error.contains("rules.conf:"),
+        "{error}"
+    );
 }
 
 #[test]
 fn an_empty_map_file_fails_the_load() {
     let error = load_error(Some(""), "20127");
     assert!(
-        error.contains("unicode.mapping") && error.contains("empty"),
+        error.contains("SecUnicodeMapFile: cannot read")
+            && error.contains("unicode.mapping")
+            && error.contains("empty"),
         "{error}"
     );
 }

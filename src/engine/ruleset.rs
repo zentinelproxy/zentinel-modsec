@@ -1462,9 +1462,14 @@ fn load_unicode_map(directives: &[Directive]) -> Result<Option<Arc<UnicodeMap>>>
         else {
             continue;
         };
-        let loaded = UnicodeMap::load(path, *code_page).map_err(|source| Error::RuleFileLoad {
-            path: path.clone(),
-            source,
+        let loaded = UnicodeMap::load(path, *code_page).map_err(|source| {
+            Error::parse(
+                format!(
+                    "SecUnicodeMapFile: cannot read {}: {source}",
+                    path.display()
+                ),
+                location.to_string(),
+            )
         })?;
         if loaded.map.is_none() {
             tracing::warn!(

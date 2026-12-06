@@ -4,7 +4,10 @@
 //! text and on every capture group.
 //!
 //! The plain regex is compiled as `@rx` compiles it, as PCRE without UTF and
-//! with DOTALL: bytes, Unicode mode only for a pattern that needs it.
+//! with DOTALL and MULTILINE: bytes, Unicode mode only for a pattern that
+//! needs it. Its multi-line `^` also matches after a line feed that ends the
+//! value, where PCRE's does not; every shape here that can match empty there
+//! does so through `^`, so such a match counts as none.
 
 use regex::bytes::{Regex, RegexBuilder};
 use zentinel_modsec::operators::{Operator, RxOperator};
@@ -16,6 +19,7 @@ fn compile(pattern: &str) -> Regex {
         RegexBuilder::new(pattern)
             .unicode(unicode)
             .dot_matches_new_line(true)
+            .multi_line(true)
             .build()
     };
     build(false)
@@ -42,14 +46,16 @@ fn text(bytes: &[u8]) -> String {
 /// What the plain regex says: the matched text and the groups, a group that
 /// took no part being empty.
 fn plain(regex: &Regex, value: &str) -> Option<(String, Vec<String>)> {
-    regex.captures(value.as_bytes()).map(|captures| {
-        let groups = captures
-            .iter()
-            .skip(1)
-            .map(|group| group.map(|m| text(m.as_bytes())).unwrap_or_default())
-            .collect();
-        (text(&captures[0]), groups)
-    })
+    let captures = regex.captures(value.as_bytes())?;
+    if captures.get_match().start() == value.len() && value.ends_with('\n') {
+        return None;
+    }
+    let groups = captures
+        .iter()
+        .skip(1)
+        .map(|group| group.map(|m| text(m.as_bytes())).unwrap_or_default())
+        .collect();
+    Some((text(&captures[0]), groups))
 }
 
 fn operator(rx: &RxOperator, value: &str) -> Option<(String, Vec<String>)> {

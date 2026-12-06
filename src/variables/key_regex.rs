@@ -5,8 +5,10 @@
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, RwLock};
 
+use crate::line_regex::{LineRegex, Syntax};
+
 /// A compiled expression, or why it does not compile.
-type Compiled = Result<Arc<regex::bytes::Regex>, Arc<str>>;
+type Compiled = Result<Arc<LineRegex>, Arc<str>>;
 
 /// A key selection's regular expression, compiled when the rule text is read.
 ///
@@ -14,7 +16,9 @@ type Compiled = Result<Arc<regex::bytes::Regex>, Arc<str>>;
 /// flag (`VariableRegex`, `KeyExclusionRegex`): a key is matched as bytes, and
 /// only ASCII letters fold. So `!ARGS:/^session/` leaves `SESSION` and not
 /// `ſession` (U+017F, which Unicode folds to `s`), and `.` is one byte of a
-/// key's UTF-8, as in PCRE without UTF.
+/// key's UTF-8, as in PCRE without UTF. `Utils::Regex` adds DOTALL and
+/// MULTILINE, as for `@rx`: `.` matches a newline, and `^` and `$` match at
+/// each line of a key.
 ///
 /// It is compiled once, and one compiled program serves every rule and every
 /// thread that names the same expression: clones share it through an `Arc`.
@@ -49,10 +53,11 @@ impl KeyRegex {
                 compiled: compiled.clone(),
             };
         }
-        let compiled = regex::bytes::RegexBuilder::new(source)
-            .case_insensitive(true)
-            .unicode(false)
-            .build()
+        let syntax = Syntax {
+            unicode: false,
+            case_insensitive: true,
+        };
+        let compiled = LineRegex::new(source, syntax)
             .map(Arc::new)
             .map_err(|error| Arc::from(error.to_string()));
         let source: Arc<str> = Arc::from(source);
@@ -79,7 +84,7 @@ impl KeyRegex {
     pub fn is_match(&self, key: &str) -> bool {
         self.compiled
             .as_ref()
-            .is_ok_and(|re| re.is_match(key.as_bytes()))
+            .is_ok_and(|re| re.for_haystack(key.as_bytes()).is_match(key.as_bytes()))
     }
 }
 

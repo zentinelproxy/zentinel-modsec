@@ -38,3 +38,37 @@ fn an_exclusion_by_regex_ignores_case_too() {
     assert!(!blocked(rules, "/?token_a=x"));
     assert!(blocked(rules, "/?other=x"));
 }
+
+/// v3 builds these with `Utils::Regex`'s defaults besides caseless, so DOTALL
+/// and MULTILINE (`src/utils/regex.h`, `VariableRegex` in
+/// `src/variables/variable.h`): `^` matches after a newline in a key, and `.`
+/// matches the newline.
+#[test]
+fn a_selection_matches_a_key_line_by_line() {
+    let anchored = "SecRuleEngine On\n\
+        SecRule ARGS:/^user$/ \"@streq bob\" \"id:1,phase:2,deny\"";
+    assert!(blocked(anchored, "/?x%0Auser%0Ay=bob"));
+    let dotted = "SecRuleEngine On\n\
+        SecRule ARGS:/^a.b$/ \"@streq bob\" \"id:1,phase:2,deny\"";
+    assert!(blocked(dotted, "/?a%0Ab=bob"));
+}
+
+#[test]
+fn an_exclusion_by_regex_matches_a_key_line_by_line() {
+    let rules = "SecRuleEngine On\n\
+        SecRule ARGS|!ARGS:/^token/ \"@streq x\" \"id:1,phase:2,deny\"";
+    assert!(!blocked(rules, "/?a%0Atoken=x"));
+}
+
+/// As for `@rx`, PCRE's multi-line `^` does not match after a newline that
+/// ends the key.
+#[test]
+fn a_selection_has_no_empty_line_after_a_final_newline() {
+    let selection = "SecRuleEngine On\n\
+        SecRule ARGS:/^$/ \"@streq bob\" \"id:1,phase:2,deny\"";
+    assert!(!blocked(selection, "/?a%0A=bob"));
+    let exclusion = "SecRuleEngine On\n\
+        SecRule ARGS|!ARGS:/^[a-z]*$/ \"@streq x\" \"id:1,phase:2,deny\"";
+    assert!(blocked(exclusion, "/?a%20b%0A=x"));
+    assert!(!blocked(exclusion, "/?ab%0A=x"));
+}

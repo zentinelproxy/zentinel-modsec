@@ -621,7 +621,7 @@ impl Transaction {
             if action == Some(BodyLimitAction::ProcessPartial) {
                 body.extend_from_slice(&data[..remaining]);
             } else if action == Some(BodyLimitAction::Reject)
-                && self.controls.engine_mode(self.ruleset.engine_mode()) == RuleEngineMode::On
+                && self.engine_mode() == RuleEngineMode::On
                 && self.intervention.is_none()
             {
                 let mut intervention = Intervention::new(403, phase);
@@ -701,12 +701,14 @@ impl Transaction {
         &mut self.tx
     }
 
-    /// The engine mode in force for this transaction.
+    /// The engine mode in force for this transaction, as v3's
+    /// `Transaction::getRuleEngineState` (`src/transaction.cc`) gives it to an
+    /// audit log writer.
     ///
     /// `ctl:ruleEngine` overrides the ruleset's configured mode for the
     /// remainder of the transaction; with no override this is the ruleset's
     /// own mode.
-    fn engine_mode(&self) -> RuleEngineMode {
+    pub fn engine_mode(&self) -> RuleEngineMode {
         self.controls.engine_mode(self.ruleset.engine_mode())
     }
 

@@ -433,3 +433,27 @@ fn an_unsupported_ctl_does_not_disable_the_engine() {
 
     assert!(blocked(rules, "/attack"));
 }
+
+/// The embedding application reads the mode in force, as v3's
+/// `Transaction::getRuleEngineState` (`src/transaction.cc`) gives it for the
+/// audit log's `secrules_engine`: the last `ctl:ruleEngine`, else the
+/// configured `SecRuleEngine`.
+#[test]
+fn the_transaction_reports_the_engine_mode_in_force() {
+    use zentinel_modsec::engine::ruleset::RuleEngineMode;
+
+    let msc = engine(
+        "SecRuleEngine DetectionOnly\n\
+         SecRule REQUEST_URI \"@contains /on\" \"id:1,phase:1,pass,nolog,ctl:ruleEngine=On\"",
+    );
+    for (uri, mode) in [
+        ("/", RuleEngineMode::DetectionOnly),
+        ("/on", RuleEngineMode::On),
+    ] {
+        let mut tx = msc.new_transaction();
+        assert_eq!(tx.engine_mode(), RuleEngineMode::DetectionOnly, "{uri}");
+        tx.process_uri(uri, "GET", "HTTP/1.1").unwrap();
+        tx.process_request_headers().unwrap();
+        assert_eq!(tx.engine_mode(), mode, "{uri}");
+    }
+}

@@ -9,13 +9,23 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 ## [Unreleased]
 
-Read **Changed** before upgrading: `SecRuleUpdateActionById`, which was
-ignored, now takes effect, and an update without a disruptive action turns off
-the blocking of the rule it names.
+Read **Changed** before upgrading: `SecRuleUpdateActionById`, which was ignored,
+now takes effect, and an update without a disruptive action turns off the
+blocking of the rule it names; `^` and `$` in `@rx` and in regex key selections
+now match at every line of a value, not only at its ends; `@verifyCC`,
+`@verifySSN` and `@verifyCPF` now match, so negated ones no longer match every
+value; `compile_operator` returns an error for a malformed `@validateByteRange`
+entry, and entries such as `48-57abc` are now read as ranges.
 
 ### Changed
 
 - `SecRuleUpdateActionById` runs its actions with the rule it names, wherever it is written, as in ModSecurity v3. It was skipped as an unknown directive, and no longer reaches `ParserHost::unknown_directive`. Its transformations follow the rule's own; any other action replaces the rule's disruptive action, so an update with no disruptive action leaves the rule without one, as in v3: a tuning line such as `SecRuleUpdateActionById 949110 "nolog"` (or `status:403`, `msg:'...'`, `setvar:...`) did nothing before and now stops CRS's rule 949110 from blocking. Loading warns, naming the rule, when an update takes away a `deny`, `drop`, `redirect` or `block`, the rule's own or one inherited from `SecDefaultAction`, also through a `block` in the update that resolves to `pass` as in CRS's anomaly scoring mode, and when an update names an ID no rule has. The rule's own `msg`, `severity`, `logdata`, `status` and `log` win over the update's, tags are added, and `setvar` runs once the rule's chain has matched. `id`, `phase` and the other actions that configure a rule are ignored with a warning. v3 takes one ID, so `100-200` updates rule 100 only, with a warning; an ID or action list v3 rejects is skipped with a warning.
+- `@rx` matches with PCRE's MULTILINE flag, as ModSecurity v3 compiles it: `^` and `$` match at the start and end of every line of a value, not only of the whole value. `@rx ^foo` now matches `bar\nfoo`. `\A` and `\z` still anchor to the whole value, and, as in PCRE, `^` does not match after a line feed that ends the value.
+- Regular-expression key selections (`ARGS:/.../`, `TX:/.../`, `!ARGS:/.../`) match with DOTALL and MULTILINE, as v3's `Utils::Regex` does: `.` matches a newline in a key, and `^` and `$` match at each of its lines.
+- `compile_operator` returns an error for a `@validateByteRange` entry ModSecurity v3 rejects (`256`, `1-`, `x`, `5-2`, an empty entry), as `ValidateByteRangeOperator::try_new` does; `new` skips it. A rule file with one still loads: the entry is reported at load, naming the rule and the entry, and skipped as before, where v3 fails the rule. An argument expanded from a macro with a rejected entry leaves the rule unmatched, as an `@rx` pattern that does not compile does. An entry v3 reads with text after its digits (`48-57abc`, ` 65 - 90`, `1-2-3`) is read as v3 reads it, as 48-57, 65-90 and 1-2; it was skipped, so a byte in such a range no longer makes the rule match.
+- `@verifyCC` finds a card number as ModSecurity v3 does. It parsed but never matched, so `!@verifyCC` matched every value. Its argument is a regular expression, searched from every offset of the value, and the first match whose digits pass the Luhn check is the match (`TX:0` with `capture`). The pattern is compiled as `@rx` compiles it; one the engine cannot compile (a look-behind) is reported at load and the rule never matches.
+- `@verifySSN` finds a US social security number as ModSecurity v3 does. It parsed but never matched, so `!@verifySSN` matched every value. Its argument is a regular expression, searched in each suffix of the value in turn, and every group of every match is a candidate, the last first. The first candidate with nine digits that are not one digit or one ascending run, with an area other than 000, 666 and 740 to 999, a group other than 00 and a serial other than 0000, is the match (`TX:0` with `capture`). The pattern is compiled as for `@verifyCC`. Searching every suffix to its end takes time quadratic in the length of the value, as in v3; each offset is searched once at most instead, with the same result, unless the pattern has a Unicode word boundary.
+- `@verifyCPF` finds a Brazilian CPF number as ModSecurity v3 does. It parsed but never matched, so `!@verifyCPF` matched every value. Candidates are found as for `@verifySSN`, and the first whose first eleven digits end in the two check digits of the nine before, and are none of v3's placeholder numbers (`111.111.111-11`, `012.345.678-90`, ...), is the match (`TX:0` with `capture`).
 
 ### Added
 

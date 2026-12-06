@@ -4,7 +4,10 @@ use crate::actions::{
     execute_actions_without_metadata, rule_metadata, ActionResult, RuleMetadata, SetVarOp,
 };
 use crate::error::Result;
-use crate::operators::{compile_operator, NoMatchOperator, Operator, PmOperator};
+use crate::operators::{
+    compile_operator, InvalidByteRange, NoMatchOperator, Operator, PmOperator,
+    ValidateByteRangeOperator,
+};
 use crate::parser::{
     Action, DataAction, Directive, DisruptiveAction, FlowAction, MetadataAction, OperatorName,
     OperatorSpec, Parser, RuleEngineMode as ParserRuleEngineMode, RuleIdSelector, Selection,
@@ -1243,14 +1246,39 @@ fn compile_operator_reporting(
         }
         return Ok((Arc::new(operator), spec.negated));
     }
+    if spec.name == OperatorName::ValidateByteRange {
+        let (operator, invalid) = ValidateByteRangeOperator::parse(&spec.argument);
+        for InvalidByteRange { entry, reason } in invalid {
+            // ModSecurity v3 rejects the rule (`ValidateByteRange::init`,
+            // src/operators/validate_byte_range.cc). The entry is skipped
+            // instead, as it was before, so the configuration still loads.
+            tracing::warn!(
+                rule_id = %rule_id.as_deref().unwrap_or("(no id)"),
+                entry = %entry,
+                reason = %reason,
+                "@validateByteRange entry is no byte or byte range, so it is \
+                 skipped; ModSecurity v3 rejects the rule"
+            );
+        }
+        return Ok((Arc::new(operator), spec.negated));
+    }
     match compile_operator(spec) {
         Ok(operator) => Ok((operator, spec.negated)),
-        Err(e) if spec.name == OperatorName::Rx => {
+        Err(e)
+            if matches!(
+                spec.name,
+                OperatorName::Rx
+                    | OperatorName::VerifyCc
+                    | OperatorName::VerifySsn
+                    | OperatorName::VerifyCpf
+            ) =>
+        {
             tracing::error!(
                 rule_id = %rule_id.as_deref().unwrap_or("(no id)"),
+                operator = ?spec.name,
                 pattern = %spec.argument,
                 error = %e,
-                "rule has an invalid @rx pattern and can never match; \
+                "rule has an invalid regular expression and can never match; \
                  the rest of the ruleset was loaded"
             );
             let never = compile_operator(&OperatorSpec {

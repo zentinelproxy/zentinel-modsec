@@ -190,9 +190,9 @@ async fn waf(
 **Directives:** `SecRule`, `SecAction`, `SecMarker`, `SecRuleEngine`,
 `SecDefaultAction`, `SecRuleRemoveById`, `SecRuleRemoveByTag`,
 `SecRuleRemoveByMsg`, `SecRuleUpdateTargetById`, `SecRuleUpdateTargetByTag`,
-`SecRuleUpdateTargetByMsg`, `SecRuleUpdateActionById`, `SecRequestBodyAccess`,
-`SecResponseBodyAccess`, `SecRequestBodyLimit`, `SecResponseBodyLimit`,
-`SecRequestBodyLimitAction`, `SecResponseBodyLimitAction`,
+`SecRuleUpdateTargetByMsg`, `SecRuleUpdateActionById`, `SecComponentSignature`,
+`SecRequestBodyAccess`, `SecResponseBodyAccess`, `SecRequestBodyLimit`,
+`SecResponseBodyLimit`, `SecRequestBodyLimitAction`, `SecResponseBodyLimitAction`,
 `SecResponseBodyMimeType`, `SecResponseBodyMimeTypesClear`, `Include`. Other directives, including
 `SecRequestBodyNoFilesLimit`, are logged and skipped.
 

@@ -305,7 +305,8 @@ impl Parser {
             "include" => self.parse_include(lexer),
             // Recognized engine-config/metadata directives that have no effect on
             // rule evaluation — skip quietly rather than warning.
-            "seccomponentsignature" | "seccollectiontimeout" => {
+            "seccomponentsignature" => self.parse_component_signature(lexer),
+            "seccollectiontimeout" => {
                 self.skip_to_end_of_line(lexer);
                 Ok(Directive::Unknown(name.to_string()))
             }
@@ -322,6 +323,32 @@ impl Parser {
                 );
                 self.skip_to_end_of_line(lexer);
                 Ok(Directive::Unknown(name.to_string()))
+            }
+        }
+    }
+
+    /// Parse `SecComponentSignature "<name>"`. v3's parser takes exactly one
+    /// value (`CONFIG_COMPONENT_SIG` in `src/parser/seclang-scanner.ll`) and
+    /// rejects anything else; such a line is skipped with a warning instead,
+    /// as it was before the directive was kept.
+    fn parse_component_signature(&mut self, lexer: &mut Lexer) -> Result<Directive> {
+        let name = if self.peek_more_arguments(lexer) {
+            Some(self.expect_argument(lexer, "SecComponentSignature")?)
+        } else {
+            None
+        };
+        match name {
+            Some(name) if !self.peek_more_arguments(lexer) => {
+                self.skip_to_end_of_line(lexer);
+                Ok(Directive::SecComponentSignature(name))
+            }
+            _ => {
+                tracing::warn!(
+                    location = %self.location,
+                    "SecComponentSignature takes one value, skipping"
+                );
+                self.skip_to_end_of_line(lexer);
+                Ok(Directive::Unknown("SecComponentSignature".to_string()))
             }
         }
     }

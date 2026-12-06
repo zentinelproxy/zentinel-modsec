@@ -345,11 +345,20 @@ mod tests {
     }
 
     /// The divergence docs/v3-compatibility.md lists: pcre2test finds no
-    /// match for `/\n^/m` in `a\n`.
+    /// match for `/\n^/m` or `/.*^$/ms` in `a\n`, and matches `a\n` of
+    /// `a\n\n` with `/.*^$/ms`.
     #[test]
     fn a_caret_after_a_consumed_final_newline_still_matches() {
         assert!(is_match("\n^", b"a\n"));
         assert!(!is_match("\n^", b"a"));
+        let rx = build("(?s).*^$");
+        let found = |haystack: &'static [u8]| {
+            rx.for_haystack(haystack)
+                .find(haystack)
+                .map(|m| m.as_bytes())
+        };
+        assert_eq!(found(b"a\n"), Some(&b"a\n"[..]));
+        assert_eq!(found(b"a\n\n"), Some(&b"a\n\n"[..]));
     }
 
     #[test]

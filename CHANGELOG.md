@@ -9,6 +9,8 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-07
+
 CRS conformance: 5,063 of 5,184 runnable cases, up from 5,060. Read **Changed**
 before upgrading: `SecRuleUpdateActionById`, which was ignored, now takes
 effect, and an update without a disruptive action turns off the blocking of the

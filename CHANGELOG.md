@@ -9,6 +9,14 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 ## [Unreleased]
 
+### Changed
+
+- `auditlog` and `noauditlog` decide whether a matched rule leaves a message, as `log` and `nolog` do, the last of the four written deciding after the phase's `SecDefaultAction`, as in ModSecurity v3 (`actions/audit_log.cc`, `actions/no_audit_log.cc`). Both were ignored. A rule with `nolog,auditlog` now leaves a message, and one with `log,noauditlog` no longer does. With CRS, `Transaction::messages` no longer holds the message of rule 980170, the "Anomaly Scores" summary in `RESPONSE-980-CORRELATION.conf`, nor that of the sampling rule 901450; both carry `noauditlog`, as CRS's `nginx-overrides.yaml` notes for v3. Matched rules and interventions are unchanged, and a disruptive action still intervenes under `noauditlog`.
+
+### Added
+
+- `RuleMessage::no_audit_log` says whether the message is not for the audit log, as v3's `m_noAuditLog`: set by `noauditlog`, cleared by `auditlog`. v3 keeps a transaction in a `RelevantOnly` audit log, whatever its status, while any of its messages is for the audit log. `RuleMessage` is now `#[non_exhaustive]`, so code outside the crate can no longer build one with a struct literal; fields added later will not break it again.
+
 ## [0.17.0] - 2026-12-07
 
 CRS conformance: 5,063 of 5,184 runnable cases, up from 5,060. Read **Changed**

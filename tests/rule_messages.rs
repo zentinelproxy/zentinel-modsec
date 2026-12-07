@@ -146,3 +146,49 @@ SecRule REQUEST_HEADERS:X-Test "@rx \xff" "id:1,phase:1,pass,msg:'Saw %{MATCHED_
         line(&long)
     );
 }
+
+/// `log`, `nolog`, `auditlog` and `noauditlog` run in the order written, after
+/// the phase's `SecDefaultAction`, each setting whether the match leaves a
+/// message (`m_saveMessage`): `log` and `auditlog` set it, `nolog` and
+/// `noauditlog` clear it (`actions/log.cc`, `actions/no_log.cc`,
+/// `actions/audit_log.cc`, `actions/no_audit_log.cc`). `auditlog` and
+/// `noauditlog` also set whether the message is for the audit log
+/// (`m_noAuditLog`), which decides whether a `RelevantOnly` audit log keeps the
+/// transaction (`AuditLog::saveIfRelevant`, `audit_log/audit_log.cc`).
+#[test]
+fn logging_actions_decide_the_message_in_the_order_written() {
+    let rules = r#"SecRuleEngine On
+SecDefaultAction "phase:1,log,auditlog,pass"
+SecDefaultAction "phase:2,log,noauditlog,pass"
+SecRule ARGS:q "@streq tea" "id:1,phase:1,pass,nolog,auditlog"
+SecRule ARGS:q "@streq tea" "id:2,phase:1,pass,auditlog,nolog"
+SecRule ARGS:q "@streq tea" "id:3,phase:1,pass,log,noauditlog"
+SecRule ARGS:q "@streq tea" "id:4,phase:1,pass,noauditlog,log"
+SecRule ARGS:q "@streq tea" "id:5,phase:1,pass"
+SecRule ARGS:q "@streq tea" "id:6,phase:2,pass"
+SecRule ARGS:q "@streq tea" "id:7,phase:2,pass,log"
+SecRule ARGS:q "@streq tea" "id:8,phase:2,pass,auditlog"
+"#;
+    let engine = ModSecurity::from_string(rules).unwrap();
+    let mut tx = engine.new_transaction();
+    tx.process_uri("/?q=tea", "GET", "HTTP/1.1").unwrap();
+    tx.process_request_headers().unwrap();
+    tx.process_request_body().unwrap();
+    let messages: Vec<_> = tx
+        .messages()
+        .iter()
+        .map(|m| (m.rule_id.as_deref().unwrap(), m.no_audit_log))
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            ("1", false),
+            ("4", true),
+            ("5", false),
+            ("7", true),
+            ("8", false)
+        ],
+        "the last of log, nolog, auditlog and noauditlog decides whether a \
+         message is left; auditlog and noauditlog whether it is for the audit log"
+    );
+}

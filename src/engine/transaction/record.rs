@@ -70,6 +70,7 @@ impl Record for MessageRecord {
             maturity: rule.maturity,
             accuracy: rule.accuracy,
             tags: rule.tags.clone(),
+            no_audit_log: rule.no_audit_log,
         })
     }
 }

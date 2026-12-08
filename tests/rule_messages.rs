@@ -192,3 +192,42 @@ SecRule ARGS:q "@streq tea" "id:8,phase:2,pass,auditlog"
          message is left; auditlog and noauditlog whether it is for the audit log"
     );
 }
+
+/// A chain's links run their logging actions on the message the starter
+/// leaves, deepest link first and each after its phase's `SecDefaultAction`,
+/// before the starter's own (`RuleWithOperator::evaluate`,
+/// `src/rule_with_operator.cc`, which completes the child's match before
+/// running the starter's `executeActionsAfterFullMatch`). A link's `nolog` or
+/// `noauditlog` holds unless the starter or the defaults set the flag again.
+#[test]
+fn chain_links_set_the_logging_flags_before_the_starter() {
+    let flags = |rules: &str| {
+        let engine = ModSecurity::from_string(rules).unwrap();
+        let mut tx = engine.new_transaction();
+        tx.process_uri("/?q=tea", "GET", "HTTP/1.1").unwrap();
+        tx.process_request_headers().unwrap();
+        tx.messages()
+            .iter()
+            .map(|m| (m.rule_id.clone().unwrap(), m.no_audit_log))
+            .collect::<Vec<_>>()
+    };
+    let chain = |starter: &str, link: &str| {
+        format!(
+            "SecRuleEngine On\nSecRule ARGS:q \"@streq tea\" \"id:10,phase:1,pass,{starter}chain\"\nSecRule ARGS:q \"@streq tea\" \"{link}\"\n"
+        )
+    };
+    assert_eq!(flags(&chain("log,", "noauditlog")), [("10".into(), true)]);
+    assert_eq!(flags(&chain("", "nolog")), []);
+    assert_eq!(
+        flags(&chain("auditlog,", "noauditlog")),
+        [("10".into(), false)]
+    );
+    assert_eq!(
+        flags(&format!(
+            "SecDefaultAction \"phase:1,log,auditlog,pass\"\n{}",
+            chain("", "noauditlog")
+        )),
+        [("10".into(), false)],
+        "the starter's defaults run after the link's actions"
+    );
+}

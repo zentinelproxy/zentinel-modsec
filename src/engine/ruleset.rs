@@ -1,7 +1,8 @@
 //! Compiled ruleset for efficient rule matching.
 
 use crate::actions::{
-    execute_actions_without_metadata, rule_metadata, ActionResult, RuleMetadata, SetVarOp,
+    apply_logging, execute_actions_without_metadata, rule_metadata, ActionResult, RuleMetadata,
+    SetVarOp,
 };
 use crate::error::{Error, Result};
 use crate::operators::{
@@ -158,6 +159,39 @@ impl Rules {
     /// Called once the whole ruleset is compiled: a marker is declared after
     /// the rules that jump to it, and a name declared twice resolves to its
     /// last declaration, as [`marker`](Self::marker) answers at request time.
+    /// Set each chain starter's logging flags as v3 leaves them on the
+    /// message the chain shares: the links run their actions first, deepest
+    /// first, each after its phase's `SecDefaultAction`, and the starter's
+    /// actions last, as `RuleWithOperator::evaluate` completes a link's match
+    /// before running its parent's `executeActionsAfterFullMatch`
+    /// (`src/rule_with_operator.cc`).
+    ///
+    /// Called once the rules' actions are final, after the action updates.
+    fn apply_chain_logging(&mut self) {
+        for rules in self.by_phase.values_mut() {
+            let links: HashSet<usize> = rules.iter().filter_map(|r| r.chain_next).collect();
+            for start in 0..rules.len() {
+                if links.contains(&start) || rules[start].chain_next.is_none() {
+                    continue;
+                }
+                let mut chain = Vec::new();
+                let mut next = rules[start].chain_next;
+                while let Some(link) = next {
+                    chain.push(link);
+                    next = rules[link].chain_next;
+                }
+                let mut flags = RuleMetadata::default();
+                for &link in chain.iter().rev() {
+                    apply_logging(&rules[link].actions, &mut flags);
+                }
+                apply_logging(&rules[start].actions, &mut flags);
+                let metadata = &mut rules[start].metadata;
+                metadata.nolog = flags.nolog;
+                metadata.no_audit_log = flags.no_audit_log;
+            }
+        }
+    }
+
     fn resolve_skip_targets(&mut self) {
         let Self { by_phase, markers } = self;
         for (phase, rules) in by_phase {
@@ -485,6 +519,7 @@ impl CompiledRuleset {
         // After the target updates: v3 selects a rule by its own tags and
         // message only (`containsTag`, `containsMsg`), not by an update's.
         apply_action_updates(&mut ruleset, updated_rules, unicode_map.as_ref());
+        ruleset.rules.apply_chain_logging();
         ruleset.rules.resolve_skip_targets();
         report_unresolvable_operands(&unresolvable_operands);
 

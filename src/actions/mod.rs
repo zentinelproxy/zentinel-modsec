@@ -159,6 +159,15 @@ pub fn rule_metadata(actions: &[Action]) -> RuleMetadata {
     metadata
 }
 
+/// Run the logging actions among `actions` on `metadata`, in order.
+pub(crate) fn apply_logging(actions: &[Action], metadata: &mut RuleMetadata) {
+    for action in actions {
+        if let Action::Logging(l) = action {
+            execute_logging(l, metadata);
+        }
+    }
+}
+
 /// Execute actions, leaving [`ActionResult::metadata`] empty.
 ///
 /// Metadata is only read when a rule intervenes, and copying a rule's message

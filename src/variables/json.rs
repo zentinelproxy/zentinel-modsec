@@ -1,106 +1,217 @@
-//! Duplicate-preserving JSON parsing for the request body processor.
+//! The JSON request body processor: flattens a body into `ARGS_POST` while it
+//! is parsed.
 //!
-//! `serde_json::Value` stores objects in a map, so `{"a":1,"a":2}` collapses
-//! to a single entry and the *last* value wins. For a WAF that is an evasion:
+//! Every scalar becomes one argument named by its path, prefixed with `json.`
+//! and joined with `.`, with array indices as path segments, the naming
+//! libmodsecurity uses, so CRS exclusions written as `ARGS:json.user.name`
+//! keep working:
 //!
 //! ```text
-//! {"a":"<payload>","a":"safe"}
+//! {"user": {"name": "bob"}, "tags": ["a", "b"]}
+//!   -> json.user.name = bob
+//!      json.tags.0    = a
+//!      json.tags.1    = b
 //! ```
 //!
-//! collapses to `a = safe`, so the rules never see the payload — while an
-//! origin application whose parser keeps the first occurrence receives it.
-//! Whether a given application keeps the first or the last is not knowable
-//! from here, so the only safe reading is to inspect *every* value that was
-//! sent and let the rules decide.
+//! **Arguments are added as they are parsed.** libmodsecurity v3 parses with
+//! yajl's callbacks and adds each scalar as yajl reaches it
+//! (`src/request_body_processor/json.cc`), so a body that turns out to be
+//! malformed keeps every complete key and value before the error, and
+//! `REQBODY_ERROR` is still set. A body cut short by
+//! `SecRequestBodyLimitAction ProcessPartial` or by a proxy's inspection
+//! limit is the common case: parsing the whole document first and flattening
+//! it afterwards left `ARGS_POST` empty for it, and every `ARGS` rule had
+//! nothing to inspect. A string cut off at the end is not added, as in v3.
 //!
-//! [`JsonNode`] therefore stores objects as an ordered list of pairs, keeping
-//! duplicates and document order.
+//! **Duplicate keys are all kept.** `serde_json::Value` stores objects in a
+//! map, so `{"a":"<payload>","a":"safe"}` would collapse to `a = safe`, while
+//! an origin application whose parser keeps the first occurrence receives the
+//! payload. Keys arrive here as a stream, so every value sent is inspected,
+//! in document order.
 
 use std::fmt;
 
-use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
+use serde::de::{self, DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor};
 
-/// A parsed JSON document that preserves duplicate object keys.
-#[derive(Debug, Clone, PartialEq)]
-pub enum JsonNode {
-    /// `null`
-    Null,
-    /// `true` / `false`
-    Bool(bool),
-    /// A number, kept in its textual form so no precision is lost on the way
-    /// to the string comparison a rule will do.
-    Number(String),
-    /// A string.
-    String(String),
-    /// An array.
-    Array(Vec<JsonNode>),
-    /// An object, as an ordered list of key/value pairs including duplicates.
-    Object(Vec<(String, JsonNode)>),
+use super::collection::HashMapCollection;
+
+/// Most arguments extracted from a single JSON body.
+///
+/// A hostile body can be small on the wire and still expand into an enormous
+/// number of arguments, `[[[...]]]` or a long array of scalars, each of which
+/// would then be run through every rule's operator. The cap bounds that work;
+/// exceeding it is reported as a body-processor error rather than silently
+/// truncating, since a partially inspected body is not a safe body.
+pub(super) const MAX_JSON_ARGS: usize = 4096;
+
+/// Deepest JSON nesting the processor descends.
+///
+/// `serde_json` refuses to parse beyond its own recursion limit (128); this
+/// lower limit is reported as a processing limit.
+pub(super) const MAX_JSON_DEPTH: usize = 64;
+
+/// Flatten the JSON document `body` into `args`.
+///
+/// Returns the reason the body could not be processed in full. The arguments
+/// added before that point stay in `args`.
+pub(super) fn flatten_json_body(body: &[u8], args: &mut HashMapCollection) -> Result<(), String> {
+    let mut flattener = Flattener {
+        path: String::from("json"),
+        args,
+        count: 0,
+        limit_hit: false,
+    };
+    let mut deserializer = serde_json::Deserializer::from_slice(body);
+    let parsed = Node {
+        flattener: &mut flattener,
+        depth: 0,
+    }
+    .deserialize(&mut deserializer)
+    .and_then(|()| deserializer.end());
+
+    match parsed {
+        Ok(()) => Ok(()),
+        Err(_) if flattener.limit_hit => Err(format!(
+            "JSON body exceeded processing limits ({MAX_JSON_ARGS} arguments or \
+             {MAX_JSON_DEPTH} levels of nesting); only part of the body was inspected"
+        )),
+        Err(e) => Err(format!("JSON parsing error: {e}")),
+    }
 }
 
-struct JsonNodeVisitor;
+/// What is shared while one body is flattened.
+struct Flattener<'a> {
+    /// The path of the value being parsed. Restored after each value, so one
+    /// buffer serves the whole document.
+    path: String,
+    args: &'a mut HashMapCollection,
+    count: usize,
+    /// Whether parsing stopped at [`MAX_JSON_ARGS`] or [`MAX_JSON_DEPTH`].
+    limit_hit: bool,
+}
 
-impl<'de> Visitor<'de> for JsonNodeVisitor {
-    type Value = JsonNode;
+impl Flattener<'_> {
+    /// Add the scalar at the current path. `null` adds an empty value rather
+    /// than nothing, so a rule testing for the presence of a key still sees it.
+    fn push<E: de::Error>(&mut self, value: String) -> Result<(), E> {
+        if self.count >= MAX_JSON_ARGS {
+            return Err(self.limit());
+        }
+        self.count += 1;
+        self.args.add(self.path.clone(), value);
+        Ok(())
+    }
+
+    fn limit<E: de::Error>(&mut self) -> E {
+        self.limit_hit = true;
+        E::custom("JSON processing limit reached")
+    }
+}
+
+/// One value of the document, at `depth` (the document itself is at 0).
+struct Node<'f, 'a> {
+    flattener: &'f mut Flattener<'a>,
+    depth: usize,
+}
+
+impl<'a> Node<'_, 'a> {
+    /// The node for a child of this one, whose path segment has been pushed.
+    fn child(&mut self) -> Node<'_, 'a> {
+        Node {
+            flattener: &mut *self.flattener,
+            depth: self.depth + 1,
+        }
+    }
+
+    fn scalar<E: de::Error>(self, value: String) -> Result<(), E> {
+        if self.depth > MAX_JSON_DEPTH {
+            return Err(self.flattener.limit());
+        }
+        self.flattener.push(value)
+    }
+}
+
+impl<'de> DeserializeSeed<'de> for Node<'_, '_> {
+    type Value = ();
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl<'de> Visitor<'de> for Node<'_, '_> {
+    type Value = ();
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("any valid JSON value")
     }
 
-    fn visit_unit<E: de::Error>(self) -> Result<JsonNode, E> {
-        Ok(JsonNode::Null)
+    fn visit_unit<E: de::Error>(self) -> Result<(), E> {
+        self.scalar(String::new())
     }
 
-    fn visit_none<E: de::Error>(self) -> Result<JsonNode, E> {
-        Ok(JsonNode::Null)
+    fn visit_none<E: de::Error>(self) -> Result<(), E> {
+        self.scalar(String::new())
     }
 
-    fn visit_bool<E: de::Error>(self, v: bool) -> Result<JsonNode, E> {
-        Ok(JsonNode::Bool(v))
+    fn visit_bool<E: de::Error>(self, v: bool) -> Result<(), E> {
+        self.scalar(v.to_string())
     }
 
-    fn visit_i64<E: de::Error>(self, v: i64) -> Result<JsonNode, E> {
-        Ok(JsonNode::Number(v.to_string()))
+    // Numbers keep their exact value: integers do not go through f64.
+    fn visit_i64<E: de::Error>(self, v: i64) -> Result<(), E> {
+        self.scalar(v.to_string())
     }
 
-    fn visit_u64<E: de::Error>(self, v: u64) -> Result<JsonNode, E> {
-        Ok(JsonNode::Number(v.to_string()))
+    fn visit_u64<E: de::Error>(self, v: u64) -> Result<(), E> {
+        self.scalar(v.to_string())
     }
 
-    fn visit_f64<E: de::Error>(self, v: f64) -> Result<JsonNode, E> {
-        Ok(JsonNode::Number(v.to_string()))
+    fn visit_f64<E: de::Error>(self, v: f64) -> Result<(), E> {
+        self.scalar(v.to_string())
     }
 
-    fn visit_str<E: de::Error>(self, v: &str) -> Result<JsonNode, E> {
-        Ok(JsonNode::String(v.to_string()))
+    fn visit_str<E: de::Error>(self, v: &str) -> Result<(), E> {
+        self.scalar(v.to_string())
     }
 
-    fn visit_string<E: de::Error>(self, v: String) -> Result<JsonNode, E> {
-        Ok(JsonNode::String(v))
+    fn visit_string<E: de::Error>(self, v: String) -> Result<(), E> {
+        self.scalar(v)
     }
 
-    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<JsonNode, A::Error> {
-        let mut items = Vec::new();
-        while let Some(item) = seq.next_element()? {
-            items.push(item);
+    fn visit_seq<A: SeqAccess<'de>>(mut self, mut seq: A) -> Result<(), A::Error> {
+        if self.depth > MAX_JSON_DEPTH {
+            return Err(self.flattener.limit());
         }
-        Ok(JsonNode::Array(items))
-    }
-
-    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<JsonNode, A::Error> {
-        // MapAccess is a stream, so duplicate keys arrive as separate entries
-        // and are all kept. This is the whole reason for this type.
-        let mut entries = Vec::new();
-        while let Some((key, value)) = map.next_entry::<String, JsonNode>()? {
-            entries.push((key, value));
+        let mut index = 0usize;
+        loop {
+            let restore = self.flattener.path.len();
+            self.flattener.path.push('.');
+            self.flattener.path.push_str(&index.to_string());
+            let next = seq.next_element_seed(self.child());
+            self.flattener.path.truncate(restore);
+            if next?.is_none() {
+                return Ok(());
+            }
+            index += 1;
         }
-        Ok(JsonNode::Object(entries))
     }
-}
 
-impl<'de> Deserialize<'de> for JsonNode {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        deserializer.deserialize_any(JsonNodeVisitor)
+    fn visit_map<A: MapAccess<'de>>(mut self, mut map: A) -> Result<(), A::Error> {
+        if self.depth > MAX_JSON_DEPTH {
+            return Err(self.flattener.limit());
+        }
+        // Each key arrives on its own, so a duplicated key adds every value
+        // under the same name.
+        while let Some(key) = map.next_key::<String>()? {
+            let restore = self.flattener.path.len();
+            self.flattener.path.push('.');
+            self.flattener.path.push_str(&key);
+            let value = map.next_value_seed(self.child());
+            self.flattener.path.truncate(restore);
+            value?;
+        }
+        Ok(())
     }
 }
 
@@ -108,64 +219,122 @@ impl<'de> Deserialize<'de> for JsonNode {
 mod tests {
     use super::*;
 
-    fn parse(s: &str) -> JsonNode {
-        serde_json::from_str(s).expect("valid JSON")
+    /// The arguments `body` gives, in order, and whether it was processed in
+    /// full.
+    fn flatten(body: &str) -> (Vec<(String, String)>, Result<(), String>) {
+        let mut args = HashMapCollection::new();
+        let result = flatten_json_body(body.as_bytes(), &mut args);
+        let args = args
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        (args, result)
+    }
+
+    fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
+        list.iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
     }
 
     #[test]
-    fn duplicate_keys_are_all_preserved() {
-        let node = parse(r#"{"a":"first","a":"second"}"#);
-        let JsonNode::Object(entries) = node else {
-            panic!("expected object");
-        };
+    fn a_document_is_flattened_by_path() {
+        let (args, result) =
+            flatten(r#"{"user":{"name":"bob"},"tags":["a","b"],"n":null,"t":true}"#);
+        assert_eq!(result, Ok(()));
         assert_eq!(
-            entries,
-            vec![
-                ("a".to_string(), JsonNode::String("first".to_string())),
-                ("a".to_string(), JsonNode::String("second".to_string())),
-            ],
-            "both values must survive; keeping only one is a parser-differential evasion"
+            args,
+            pairs(&[
+                ("json.user.name", "bob"),
+                ("json.tags.0", "a"),
+                ("json.tags.1", "b"),
+                ("json.n", ""),
+                ("json.t", "true"),
+            ])
         );
     }
 
     #[test]
-    fn object_order_is_preserved() {
-        let JsonNode::Object(entries) = parse(r#"{"z":1,"a":2}"#) else {
-            panic!("expected object");
-        };
-        let keys: Vec<&str> = entries.iter().map(|(k, _)| k.as_str()).collect();
-        assert_eq!(keys, vec!["z", "a"]);
+    fn duplicate_keys_are_all_kept_in_order() {
+        let (args, result) = flatten(r#"{"a":"first","a":"second"}"#);
+        assert_eq!(result, Ok(()));
+        assert_eq!(args, pairs(&[("json.a", "first"), ("json.a", "second")]));
     }
 
     #[test]
-    fn scalars_round_trip() {
-        assert_eq!(parse("null"), JsonNode::Null);
-        assert_eq!(parse("true"), JsonNode::Bool(true));
-        assert_eq!(parse(r#""s""#), JsonNode::String("s".to_string()));
-        assert_eq!(parse("42"), JsonNode::Number("42".to_string()));
-    }
-
-    #[test]
-    fn large_integers_keep_their_exact_value() {
-        // Going through f64 would round this; the textual form must survive
-        // so a rule comparing it sees what was sent.
+    fn numbers_keep_their_value() {
+        let (args, _) = flatten(r#"{"big":9007199254740993,"neg":-7,"f":1.5}"#);
         assert_eq!(
-            parse("9007199254740993"),
-            JsonNode::Number("9007199254740993".to_string())
+            args,
+            pairs(&[
+                ("json.big", "9007199254740993"),
+                ("json.neg", "-7"),
+                ("json.f", "1.5"),
+            ])
         );
     }
 
     #[test]
-    fn nested_structures_parse() {
+    fn a_scalar_document_is_one_argument() {
+        assert_eq!(flatten(r#""x""#).0, pairs(&[("json", "x")]));
+    }
+
+    /// The case of zentinelproxy/zentinel-modsec#188: a body cut short keeps
+    /// what was complete before the cut, and is still an error.
+    #[test]
+    fn a_truncated_body_keeps_the_values_before_the_cut() {
+        let (args, result) = flatten(r#"{"payload":"' OR '1'='1","nested":{"a":[1,2"#);
+        assert!(result.unwrap_err().starts_with("JSON parsing error"));
         assert_eq!(
-            parse(r#"{"a":[1,{"b":null}]}"#),
-            JsonNode::Object(vec![(
-                "a".to_string(),
-                JsonNode::Array(vec![
-                    JsonNode::Number("1".to_string()),
-                    JsonNode::Object(vec![("b".to_string(), JsonNode::Null)]),
-                ])
-            )])
+            args,
+            pairs(&[
+                ("json.payload", "' OR '1'='1"),
+                ("json.nested.a.0", "1"),
+                ("json.nested.a.1", "2"),
+            ]),
+            "a number at the end of the input is complete, as \
+             `yajl_complete_parse` flushes it in v3"
         );
+    }
+
+    #[test]
+    fn a_string_cut_off_at_the_end_is_not_added() {
+        let (args, result) = flatten(r#"{"q":"' OR '1'='1","pad":"aaaa"#);
+        assert!(result.is_err());
+        assert_eq!(args, pairs(&[("json.q", "' OR '1'='1")]));
+    }
+
+    #[test]
+    fn trailing_garbage_keeps_the_document_and_is_an_error() {
+        let (args, result) = flatten(r#"{"q":"x"} junk"#);
+        assert!(result.unwrap_err().starts_with("JSON parsing error"));
+        assert_eq!(args, pairs(&[("json.q", "x")]));
+    }
+
+    #[test]
+    fn the_argument_cap_keeps_the_first_arguments() {
+        let body = format!("[{}]", vec!["1"; MAX_JSON_ARGS + 10].join(","));
+        let (args, result) = flatten(&body);
+        assert!(result.unwrap_err().contains("processing limits"));
+        assert_eq!(args.len(), MAX_JSON_ARGS);
+    }
+
+    #[test]
+    fn the_depth_limit_is_a_processing_limit() {
+        let at_limit = format!(
+            "{}1{}",
+            "[".repeat(MAX_JSON_DEPTH),
+            "]".repeat(MAX_JSON_DEPTH)
+        );
+        assert_eq!(flatten(&at_limit).1, Ok(()));
+
+        let over = format!(
+            "[\"x\",{}1{}]",
+            "[".repeat(MAX_JSON_DEPTH),
+            "]".repeat(MAX_JSON_DEPTH)
+        );
+        let (args, result) = flatten(&over);
+        assert!(result.unwrap_err().contains("processing limits"));
+        assert_eq!(args, pairs(&[("json.0", "x")]));
     }
 }

@@ -341,3 +341,53 @@ fn excluding_one_json_path_leaves_the_others_live() {
         "a different key must still be inspected"
     );
 }
+
+// ---------------------------------------------------------------------------
+// A body cut short (zentinelproxy/zentinel-modsec#188)
+// ---------------------------------------------------------------------------
+
+/// A JSON body cut short by `SecRequestBodyLimitAction ProcessPartial` keeps
+/// the arguments that were complete before the cut, and still sets
+/// `REQBODY_ERROR`.
+///
+/// libmodsecurity v3 adds each scalar from yajl's callbacks as it is parsed
+/// (`src/request_body_processor/json.cc`), so a parse error keeps what came
+/// before it. Parsing the whole document first left `ARGS_POST` empty, and a
+/// payload at the start of a long body reached no `ARGS` rule.
+#[test]
+fn a_body_cut_short_by_process_partial_keeps_its_complete_arguments() {
+    let limits = "SecRuleEngine On\n\
+         SecRequestBodyAccess On\n\
+         SecRequestBodyLimit 1024\n\
+         SecRequestBodyLimitAction ProcessPartial\n";
+    let body = format!(
+        r#"{{"payload":"1 UNION SELECT password FROM users","padding":"{}"}}"#,
+        "a".repeat(1500)
+    );
+
+    let sqli = format!("{limits}SecRule ARGS_POST \"@detectSQLi\" \"id:1,phase:2,deny\"");
+    assert!(
+        run(&sqli, "application/json", body.as_bytes()),
+        "the payload before the cut must reach ARGS_POST"
+    );
+
+    let error = format!("{limits}SecRule REQBODY_ERROR \"!@eq 0\" \"id:2,phase:2,deny\"");
+    assert!(
+        run(&error, "application/json", body.as_bytes()),
+        "a body cut short is still a parse error"
+    );
+
+    let padding = format!("{limits}SecRule ARGS_POST:json.padding \"@rx .\" \"id:3,phase:2,deny\"");
+    assert!(
+        !run(&padding, "application/json", body.as_bytes()),
+        "a string cut off at the limit is not added, as in v3"
+    );
+}
+
+/// Trailing data after a complete document is a parse error, and the
+/// document's arguments are still inspected.
+#[test]
+fn a_document_with_trailing_data_is_still_inspected() {
+    let body = br#"{"q":"1 UNION SELECT password FROM users"} trailing"#;
+    assert!(run(SQLI_RULE, "application/json", body));
+}

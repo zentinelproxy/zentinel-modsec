@@ -1,7 +1,7 @@
 //! Request data for variable resolution.
 
 use super::collection::{Collection, HashMapCollection};
-use super::json::JsonNode;
+use super::json::flatten_json_body;
 use std::borrow::Cow;
 
 /// Request data container.
@@ -294,24 +294,10 @@ impl RequestData {
             return Ok(());
         }
 
-        let value: JsonNode = match serde_json::from_slice(&self.body) {
-            Ok(v) => v,
-            Err(e) => {
-                let msg = format!("JSON parsing error: {e}");
-                self.body_error = Some(msg.clone());
-                return Err(msg);
-            }
-        };
-
-        let mut count = 0usize;
-        let mut path = String::from("json");
-        let truncated = flatten_json(&value, &mut path, &mut self.args_post, &mut count, 0);
-
-        if truncated {
-            let msg = format!(
-                "JSON body exceeded processing limits ({MAX_JSON_ARGS} arguments or \
-                 {MAX_JSON_DEPTH} levels of nesting); only part of the body was inspected"
-            );
+        // Arguments are added while the body is parsed, so a body that turns
+        // out to be malformed, such as one cut short by `ProcessPartial`,
+        // keeps what came before the error (see `super::json`).
+        if let Err(msg) = flatten_json_body(&self.body, &mut self.args_post) {
             self.body_error = Some(msg.clone());
             return Err(msg);
         }
@@ -639,92 +625,6 @@ fn push_xml_arg(
     }
     *count += 1;
     args.add(name.to_string(), value);
-    false
-}
-
-/// Most arguments extracted from a single JSON body.
-///
-/// A hostile body can be small on the wire and still expand into an enormous
-/// number of arguments — `[[[...]]]` or a long array of scalars — each of
-/// which would then be run through every rule's operator. The cap bounds that
-/// work; exceeding it is reported as a body-processor error rather than
-/// silently truncating, since a partially inspected body is not a safe body.
-const MAX_JSON_ARGS: usize = 4096;
-
-/// Deepest JSON nesting the flattener will descend.
-///
-/// `serde_json` already refuses to *parse* beyond its own recursion limit;
-/// this bounds the separate recursion done here.
-const MAX_JSON_DEPTH: usize = 64;
-
-/// Flatten a JSON value into `args`, naming each scalar by its path.
-///
-/// `path` is the prefix built so far and is restored before returning, so one
-/// buffer is reused for the whole document. Returns `true` if a limit was hit
-/// and the result is therefore incomplete.
-fn flatten_json(
-    value: &JsonNode,
-    path: &mut String,
-    args: &mut HashMapCollection,
-    count: &mut usize,
-    depth: usize,
-) -> bool {
-    if depth > MAX_JSON_DEPTH {
-        return true;
-    }
-
-    match value {
-        JsonNode::Object(entries) => {
-            // Duplicate keys produce repeated entries under the same argument
-            // name, so every value a client sent is inspected. Keeping only
-            // one would let a parser differential hide a payload.
-            for (key, child) in entries {
-                let restore = path.len();
-                path.push('.');
-                path.push_str(key);
-                let truncated = flatten_json(child, path, args, count, depth + 1);
-                path.truncate(restore);
-                if truncated {
-                    return true;
-                }
-            }
-            false
-        }
-        JsonNode::Array(items) => {
-            for (index, child) in items.iter().enumerate() {
-                let restore = path.len();
-                path.push('.');
-                path.push_str(&index.to_string());
-                let truncated = flatten_json(child, path, args, count, depth + 1);
-                path.truncate(restore);
-                if truncated {
-                    return true;
-                }
-            }
-            false
-        }
-        // Scalars are the leaves that become arguments. `null` contributes an
-        // empty value rather than being skipped, so a rule testing for the
-        // presence of a key still sees it.
-        JsonNode::String(s) => push_json_arg(path, s.clone(), args, count),
-        JsonNode::Number(n) => push_json_arg(path, n.clone(), args, count),
-        JsonNode::Bool(b) => push_json_arg(path, b.to_string(), args, count),
-        JsonNode::Null => push_json_arg(path, String::new(), args, count),
-    }
-}
-
-/// Record one flattened scalar. Returns `true` once the argument cap is hit.
-fn push_json_arg(
-    path: &str,
-    value: String,
-    args: &mut HashMapCollection,
-    count: &mut usize,
-) -> bool {
-    if *count >= MAX_JSON_ARGS {
-        return true;
-    }
-    *count += 1;
-    args.add(path.to_string(), value);
     false
 }
 

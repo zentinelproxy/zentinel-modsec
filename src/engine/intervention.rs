@@ -205,6 +205,7 @@ mod tests {
             maturity: None,
             accuracy: None,
             tags: vec!["a\"b".into()],
+            no_audit_log: false,
         };
         assert_eq!(
             m.log_line(),
@@ -225,6 +226,7 @@ mod tests {
             maturity: None,
             accuracy: None,
             tags: Vec::new(),
+            no_audit_log: false,
         };
         assert!(m.log_line().contains(&format!(
             "[data \"{} (50 characters omitted)\"]",
@@ -283,8 +285,11 @@ mod tests {
 /// (`RuleMessage`, `rule_message.h`): its id, `rev`, `msg` and `logdata` with
 /// their macros expanded at the match (`%{MATCHED_VAR}`, `%{TX.0}`), its
 /// severity, version, maturity, accuracy and tags. Every matched rule leaves
-/// one but a `nolog` rule, as v3's `m_saveMessage` defaults to true.
+/// one unless the last of its `log`, `nolog`, `auditlog` and `noauditlog`,
+/// after its phase's `SecDefaultAction`, is `nolog` or `noauditlog`, as v3's
+/// `m_saveMessage` defaults to true.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct RuleMessage {
     /// The rule's id (a chain's starter's).
     pub rule_id: Option<String>,
@@ -304,6 +309,12 @@ pub struct RuleMessage {
     pub accuracy: Option<u8>,
     /// `tag`s, in order.
     pub tags: Vec<String>,
+    /// Whether the message is not for the audit log, as v3's `m_noAuditLog`:
+    /// set by `noauditlog` and cleared by `auditlog`. v3 keeps a transaction
+    /// in a `RelevantOnly` audit log whatever its status while any of its
+    /// messages is for the audit log (`AuditLog::saveIfRelevant`,
+    /// `src/audit_log/audit_log.cc`).
+    pub no_audit_log: bool,
 }
 
 impl RuleMessage {

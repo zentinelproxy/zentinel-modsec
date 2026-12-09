@@ -125,8 +125,13 @@ pub struct RuleMetadata {
     pub rev: Option<String>,
     /// Version.
     pub ver: Option<String>,
-    /// `nolog`: the rule's match is not logged (no message).
+    /// Whether the rule's match leaves no message, as v3's `m_saveMessage`
+    /// cleared: set by `nolog` and `noauditlog`, cleared by `log` and
+    /// `auditlog`, the last of them written deciding.
     pub nolog: bool,
+    /// `noauditlog`: the rule's message is not for the audit log, as v3's
+    /// `m_noAuditLog`; cleared by `auditlog`.
+    pub no_audit_log: bool,
 }
 
 /// Execute actions and collect results.
@@ -320,13 +325,22 @@ fn execute_metadata(action: &MetadataAction, metadata: &mut RuleMetadata) {
     }
 }
 
-/// Execute a logging action.
+/// Execute a logging action, as v3's `Log`, `NoLog`, `AuditLog` and
+/// `NoAuditLog::evaluate` do (`src/actions/log.cc`, `no_log.cc`,
+/// `audit_log.cc`, `no_audit_log.cc`): `auditlog` and `noauditlog` set whether
+/// the match leaves a message as `log` and `nolog` do. Writing the audit log is
+/// the embedding application's.
 fn execute_logging(action: &LoggingAction, metadata: &mut RuleMetadata) {
     match action {
         LoggingAction::Log => metadata.nolog = false,
         LoggingAction::NoLog => metadata.nolog = true,
-        LoggingAction::AuditLog | LoggingAction::NoAuditLog => {
-            // The audit log is the embedding application's
+        LoggingAction::AuditLog => {
+            metadata.nolog = false;
+            metadata.no_audit_log = false;
+        }
+        LoggingAction::NoAuditLog => {
+            metadata.nolog = true;
+            metadata.no_audit_log = true;
         }
         LoggingAction::SanitiseMatched | LoggingAction::SanitizeMatched => {
             // Sanitization not implemented yet

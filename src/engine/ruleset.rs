@@ -1,8 +1,8 @@
 //! Compiled ruleset for efficient rule matching.
 
 use crate::actions::{
-    apply_logging, execute_actions_without_metadata, rule_metadata, ActionResult, RuleMetadata,
-    SetVarOp,
+    apply_logging, execute_actions_without_metadata, rule_metadata, rule_metadata_after_defaults,
+    ActionResult, RuleMetadata, SetVarOp,
 };
 use crate::error::{Error, Result};
 use crate::operators::{
@@ -304,7 +304,8 @@ impl CompiledRuleset {
         let mut unresolvable_operands: BTreeMap<String, usize> = BTreeMap::new();
         // `SecRuleUpdateActionById` is applied once every rule is compiled,
         // as it may name a rule written after it. It needs the defaults each
-        // rule inherited, so they are followed while compiling.
+        // rule inherited, and a `SecAction` its logging actions, so they are
+        // followed while compiling.
         let action_updates = collect_action_updates(&directives);
         let mut defaults: HashMap<Phase, Vec<Action>> = HashMap::new();
         let mut updated_rules: Vec<UpdatedRule> = Vec::new();
@@ -472,7 +473,13 @@ impl CompiledRuleset {
                         skip_after_index: None,
                         on_match: execute_actions_without_metadata(&sec_action.actions, None),
                         full_match_setvars: Vec::new(),
-                        metadata: rule_metadata(&sec_action.actions),
+                        // `RuleUnconditional::evaluate` runs the phase's
+                        // `SecDefaultAction` first (`src/rule_unconditional.cc`),
+                        // which the parser does not merge into a `SecAction`.
+                        metadata: rule_metadata_after_defaults(
+                            defaults.get(&phase).map_or(&[], Vec::as_slice),
+                            &sec_action.actions,
+                        ),
                         actions: sec_action.actions,
                         is_chain: false,
                         chain_next: None,
@@ -502,14 +509,14 @@ impl CompiledRuleset {
                 Directive::SecRuleUpdateTargetByMsg(update) => {
                     target_updates.push(TargetUpdate::Msg(update));
                 }
-                Directive::SecDefaultAction(actions) if !action_updates.is_empty() => {
+                Directive::SecDefaultAction(actions) => {
                     defaults.insert(extract_phase(&actions), actions);
                 }
                 Directive::SecMarker(marker) => {
                     ruleset.rules.add_marker(marker.name);
                 }
                 _ => {
-                    // Other directives (SecDefaultAction, etc.) handled elsewhere
+                    // Other directives handled elsewhere
                 }
             }
         }
@@ -997,7 +1004,12 @@ fn apply_action_update(
 
     rule.transformations = extract_transformations(&actions, unicode_map)?;
     rule.on_match = execute_actions_without_metadata(&actions, None);
-    rule.metadata = rule_metadata(&actions);
+    let inherited = if updated.inherits_defaults {
+        &[][..]
+    } else {
+        defaults
+    };
+    rule.metadata = rule_metadata_after_defaults(inherited, &actions);
     rule.metadata.tags.extend(tags);
     rule.full_match_setvars = execute_actions_without_metadata(&setvars, None).setvar_ops;
     rule.actions = actions;

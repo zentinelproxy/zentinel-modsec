@@ -231,3 +231,32 @@ fn chain_links_set_the_logging_flags_before_the_starter() {
         "the starter's defaults run after the link's actions"
     );
 }
+
+/// A `SecAction` runs its phase's `SecDefaultAction` before its own actions,
+/// logging ones included (`RuleUnconditional::evaluate`,
+/// `src/rule_unconditional.cc`), and a `SecRuleUpdateActionById` between the
+/// two.
+#[test]
+fn a_secaction_runs_the_logging_actions_of_its_phase_defaults() {
+    let rules = r#"SecRuleEngine On
+SecDefaultAction "phase:1,noauditlog,pass"
+SecDefaultAction "phase:2,nolog,pass"
+SecAction "id:1,phase:1,pass,msg:'x'"
+SecAction "id:2,phase:1,pass,auditlog"
+SecAction "id:3,phase:2,pass"
+SecAction "id:4,phase:2,pass,log"
+SecAction "id:5,phase:2,pass"
+SecRuleUpdateActionById 5 "noauditlog,log"
+"#;
+    let engine = ModSecurity::from_string(rules).unwrap();
+    let mut tx = engine.new_transaction();
+    tx.process_uri("/", "GET", "HTTP/1.1").unwrap();
+    tx.process_request_headers().unwrap();
+    tx.process_request_body().unwrap();
+    let messages: Vec<_> = tx
+        .messages()
+        .iter()
+        .map(|m| (m.rule_id.as_deref().unwrap(), m.no_audit_log))
+        .collect();
+    assert_eq!(messages, [("2", false), ("4", false), ("5", true)]);
+}

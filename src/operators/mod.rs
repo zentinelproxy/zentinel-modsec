@@ -228,26 +228,31 @@ impl Operator for ValidateByteRangeOperator {
     }
 }
 
-/// A dynamic `@within` whose list is already held by the transaction.
-pub(crate) struct WithinWords<'a> {
-    words: Vec<&'a str>,
-}
-
-impl<'a> WithinWords<'a> {
-    pub(crate) fn new(words: &'a str) -> Self {
-        Self {
-            words: words.split_whitespace().collect(),
-        }
+/// `@within`: whether `value` occurs anywhere in `list`, as ModSecurity v3's
+/// `Within::evaluate` (`src/operators/within.cc`) finds it with
+/// `std::string::find`. An empty value always matches.
+fn within(list: &str, value: &str) -> OperatorResult {
+    if list.contains(value) {
+        OperatorResult::matched(value.to_owned())
+    } else {
+        OperatorResult::no_match()
     }
 }
 
-impl Operator for WithinWords<'_> {
+/// A dynamic `@within` whose list is already held by the transaction.
+pub(crate) struct WithinList<'a> {
+    list: &'a str,
+}
+
+impl<'a> WithinList<'a> {
+    pub(crate) fn new(list: &'a str) -> Self {
+        Self { list }
+    }
+}
+
+impl Operator for WithinList<'_> {
     fn execute(&self, value: &str) -> OperatorResult {
-        if self.words.contains(&value) {
-            OperatorResult::matched(value.to_owned())
-        } else {
-            OperatorResult::no_match()
-        }
+        within(self.list, value)
     }
 
     fn name(&self) -> &'static str {
@@ -255,27 +260,23 @@ impl Operator for WithinWords<'_> {
     }
 }
 
-/// Within operator - checks if value is within a list of values.
+/// Within operator - checks if value occurs in a list.
 pub struct WithinOperator {
-    values: Vec<String>,
+    list: String,
 }
 
 impl WithinOperator {
     /// Create a new within operator.
-    pub fn new(values: &str) -> Self {
+    pub fn new(list: &str) -> Self {
         Self {
-            values: values.split_whitespace().map(|s| s.to_string()).collect(),
+            list: list.to_owned(),
         }
     }
 }
 
 impl Operator for WithinOperator {
     fn execute(&self, value: &str) -> OperatorResult {
-        if self.values.iter().any(|v| v == value) {
-            OperatorResult::matched(value.to_string())
-        } else {
-            OperatorResult::no_match()
-        }
+        within(&self.list, value)
     }
 
     fn name(&self) -> &'static str {

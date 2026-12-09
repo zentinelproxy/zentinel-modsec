@@ -216,7 +216,15 @@ fn run_stage(m: &ModSecurity, input: &Input) -> Vec<String> {
     let mut tx = m.new_transaction();
     let uri = input.uri.clone().unwrap_or_else(|| "/".into());
     let method = input.method.clone().unwrap_or_else(|| "GET".into());
-    let version = input.version.clone().unwrap_or_else(|| "HTTP/1.1".into());
+    // An empty version is a request line without one (`GET /`), HTTP/0.9.
+    // ModSecurity-nginx passes v3 "0.9" for it (`ngx_http_modsecurity_access.c`)
+    // and v3 records `HTTP/0.9` (`Transaction::processURI`), so
+    // `REQUEST_PROTOCOL` is never empty there.
+    let version = match input.version.as_deref() {
+        None => "HTTP/1.1".into(),
+        Some("") => "HTTP/0.9".into(),
+        Some(version) => version.to_owned(),
+    };
     if tx.process_uri(&uri, &method, &version).is_err() {
         return vec![];
     }

@@ -111,6 +111,11 @@ pub struct Parser {
     /// each of the five phases -- so a single flat list would let the last
     /// directive parsed govern every phase.
     default_actions: HashMap<u8, Vec<Action>>,
+    /// The phase of the chain the next `SecRule` continues, if the last one
+    /// asked for `chain`. v3 gives a link its starter's phase as it is added
+    /// (`Driver::addSecRule`, `src/parser/driver.cc`), so a link inherits
+    /// that phase's defaults.
+    open_chain_phase: Option<u8>,
 }
 
 impl Parser {
@@ -122,6 +127,7 @@ impl Parser {
             include_stack: Vec::new(),
             location: SourceLocation::default(),
             default_actions: HashMap::new(),
+            open_chain_phase: None,
         }
     }
 
@@ -137,10 +143,12 @@ impl Parser {
     fn try_append(&mut self, parse: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
         let count = self.directives.len();
         let defaults = self.default_actions.clone();
+        let open_chain_phase = self.open_chain_phase;
         let location = self.location.clone();
         if let Err(error) = parse(self) {
             self.directives.truncate(count);
             self.default_actions = defaults;
+            self.open_chain_phase = open_chain_phase;
             self.location = location;
             return Err(error);
         }
@@ -368,18 +376,26 @@ impl Parser {
         let mut operator = operator::parse_operator(&operator_str)?;
         self.resolve_operator_file_path(&mut operator)?;
 
-        // Parse actions (optional)
-        let actions = if self.peek_quoted(lexer) {
+        // Parse actions (optional). With none of its own, a rule still
+        // inherits the defaults for the phase it lands in.
+        let own = if self.peek_quoted(lexer) {
             let actions_str = self.expect_quoted_argument(lexer, "SecRule actions")?;
-            let mut actions = action::parse_actions(&actions_str)?;
-            // Apply default actions
-            actions = self.merge_default_actions(actions);
-            actions
+            action::parse_actions(&actions_str)?
         } else {
-            // No actions of its own: it still inherits the defaults for the
-            // phase it lands in, which with no `phase` action is phase 2.
-            self.defaults_for_phase(DEFAULT_PHASE).to_vec()
+            Vec::new()
         };
+        let phase = self
+            .open_chain_phase
+            .take()
+            .or_else(|| phase_of(&own))
+            .unwrap_or(DEFAULT_PHASE);
+        if own
+            .iter()
+            .any(|a| matches!(a, Action::Flow(FlowAction::Chain)))
+        {
+            self.open_chain_phase = Some(phase);
+        }
+        let actions = self.merge_default_actions(own, phase);
 
         Ok(Directive::SecRule(SecRule {
             variables,
@@ -925,9 +941,8 @@ impl Parser {
         }
     }
 
-    /// Merge default actions with rule-specific actions.
-    fn merge_default_actions(&self, rule_actions: Vec<Action>) -> Vec<Action> {
-        let phase = phase_of(&rule_actions).unwrap_or(DEFAULT_PHASE);
+    /// Merge the default actions of `phase` with rule-specific actions.
+    fn merge_default_actions(&self, rule_actions: Vec<Action>, phase: u8) -> Vec<Action> {
         let defaults = self.defaults_for_phase(phase);
 
         // `block` means "whatever disruptive action the defaults name", so the

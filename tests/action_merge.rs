@@ -114,3 +114,21 @@ fn an_action_that_is_not_executed_leaves_the_audit_log_action_of_its_rule() {
         );
     }
 }
+
+/// A chain link inherits the `SecDefaultAction` of its starter's phase, as v3
+/// gives a link its starter's phase when it is added (`Driver::addSecRule`,
+/// `src/parser/driver.cc`), not the defaults of phase 2.
+#[test]
+fn a_chain_link_inherits_the_defaults_of_its_starters_phase() {
+    let rules = "SecRuleEngine On\n\
+        SecDefaultAction \"phase:1,pass,t:none\"\n\
+        SecDefaultAction \"phase:2,pass,t:lowercase\"\n\
+        SecRule ARGS:q \"@streq TEA\" \"id:30,phase:1,pass,chain\"\n\
+        SecRule ARGS:q \"@streq TEA\"";
+    let tx = run(rules, "/?q=TEA");
+    assert_eq!(
+        tx.matched_rules(),
+        ["30"],
+        "phase 2's t:lowercase must not apply to the link"
+    );
+}

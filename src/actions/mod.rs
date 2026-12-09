@@ -148,7 +148,17 @@ pub fn execute_actions(
 
 /// The metadata a rule's actions carry: `id`, `msg`, `tag` and the rest.
 pub fn rule_metadata(actions: &[Action]) -> RuleMetadata {
+    rule_metadata_after_defaults(&[], actions)
+}
+
+/// [`rule_metadata`] for a rule that runs the logging actions of `defaults`
+/// before its own, as a `SecAction` runs its phase's `SecDefaultAction`.
+pub(crate) fn rule_metadata_after_defaults(
+    defaults: &[Action],
+    actions: &[Action],
+) -> RuleMetadata {
     let mut metadata = RuleMetadata::default();
+    apply_logging(defaults, &mut metadata);
     for action in actions {
         match action {
             Action::Metadata(m) => execute_metadata(m, &mut metadata),
@@ -157,6 +167,15 @@ pub fn rule_metadata(actions: &[Action]) -> RuleMetadata {
         }
     }
     metadata
+}
+
+/// Run the logging actions among `actions` on `metadata`, in order.
+pub(crate) fn apply_logging(actions: &[Action], metadata: &mut RuleMetadata) {
+    for action in actions {
+        if let Action::Logging(l) = action {
+            execute_logging(l, metadata);
+        }
+    }
 }
 
 /// Execute actions, leaving [`ActionResult::metadata`] empty.

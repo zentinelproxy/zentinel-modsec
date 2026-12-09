@@ -230,6 +230,30 @@ fn chain_links_set_the_logging_flags_before_the_starter() {
         [("10".into(), false)],
         "the starter's defaults run after the link's actions"
     );
+    // A link runs the defaults of its starter's phase, not phase 2's
+    // (`Driver::addSecRule`, `src/parser/driver.cc`, gives it the starter's).
+    assert_eq!(
+        flags(&format!(
+            "SecDefaultAction \"phase:2,nolog,pass\"\n{}",
+            chain("", "t:none")
+        )),
+        [("10".into(), false)]
+    );
+    assert_eq!(
+        flags(&format!(
+            "SecDefaultAction \"phase:1,log,noauditlog,pass\"\nSecDefaultAction \"phase:2,log,auditlog,pass\"\n{}",
+            chain("auditlog,", "t:none")
+        )),
+        [("10".into(), false)],
+        "the link's phase 1 defaults, then the starter's, then its auditlog"
+    );
+    assert_eq!(
+        flags(&format!(
+            "SecDefaultAction \"phase:1,log,auditlog,pass\"\nSecDefaultAction \"phase:2,log,noauditlog,pass\"\n{}",
+            chain("", "t:none")
+        )),
+        [("10".into(), false)]
+    );
 }
 
 /// A `SecAction` runs its phase's `SecDefaultAction` before its own actions,

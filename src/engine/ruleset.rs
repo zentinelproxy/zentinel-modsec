@@ -153,15 +153,9 @@ impl Rules {
         self.by_phase.values().map(|v| v.len()).sum()
     }
 
-    /// Set every rule's [`CompiledRule::skip_after_index`] from the markers
-    /// recorded so far.
-    ///
-    /// Called once the whole ruleset is compiled: a marker is declared after
-    /// the rules that jump to it, and a name declared twice resolves to its
-    /// last declaration, as [`marker`](Self::marker) answers at request time.
     /// Set each chain starter's logging flags as v3 leaves them on the
     /// message the chain shares: the links run their actions first, deepest
-    /// first, each after its phase's `SecDefaultAction`, and the starter's
+    /// first, each after the chain's phase's `SecDefaultAction`, and the starter's
     /// actions last, as `RuleWithOperator::evaluate` completes a link's match
     /// before running its parent's `executeActionsAfterFullMatch`
     /// (`src/rule_with_operator.cc`).
@@ -192,6 +186,12 @@ impl Rules {
         }
     }
 
+    /// Set every rule's [`CompiledRule::skip_after_index`] from the markers
+    /// recorded so far.
+    ///
+    /// Called once the whole ruleset is compiled: a marker is declared after
+    /// the rules that jump to it, and a name declared twice resolves to its
+    /// last declaration, as [`marker`](Self::marker) answers at request time.
     fn resolve_skip_targets(&mut self) {
         let Self { by_phase, markers } = self;
         for (phase, rules) in by_phase {

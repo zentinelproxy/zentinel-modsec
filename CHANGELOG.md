@@ -9,6 +9,18 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-09
+
+CRS conformance: 5,063 of 5,184 runnable cases, unchanged. Read **Changed**
+before upgrading: `auditlog` and `noauditlog` now decide whether a matched rule
+leaves a message, so with CRS the messages of rules 980170 (the anomaly score
+summary) and 901450 are gone from `Transaction::messages`; the logging actions
+of chain links and of a `SecAction`'s phase defaults now apply; a chain link
+inherits the defaults of its starter's phase, not phase 2's; and a JSON body
+that cannot be parsed in full keeps its values before the error in
+`ARGS_POST`, so `ARGS` rules now see a body cut short by `ProcessPartial`.
+`RuleMessage` is now `#[non_exhaustive]`.
+
 ### Changed
 
 - `auditlog` and `noauditlog` decide whether a matched rule leaves a message, as `log` and `nolog` do, the last of the four written deciding after the phase's `SecDefaultAction`, as in ModSecurity v3 (`actions/audit_log.cc`, `actions/no_audit_log.cc`). Both were ignored. A rule with `nolog,auditlog` now leaves a message, and one with `log,noauditlog` no longer does. With CRS, `Transaction::messages` no longer holds the message of rule 980170, the "Anomaly Scores" summary in `RESPONSE-980-CORRELATION.conf`, nor that of the sampling rule 901450; both carry `noauditlog`, as CRS's `nginx-overrides.yaml` notes for v3. Matched rules and interventions are unchanged, and a disruptive action still intervenes under `noauditlog`.

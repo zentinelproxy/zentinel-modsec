@@ -363,6 +363,12 @@ impl Transaction {
     }
 
     /// Process the request URI.
+    ///
+    /// `protocol` is recorded as `REQUEST_PROTOCOL` as given, so pass it as
+    /// v3 records it, `HTTP/1.1`. v3's `processURI` takes the bare version a
+    /// connector reads (`1.1`) and prefixes `HTTP/` itself
+    /// (`Transaction::processURI`, `src/transaction.cc`); CRS 920430 checks
+    /// the result against `tx.allowed_http_versions`.
     pub fn process_uri(&mut self, uri: &str, method: &str, protocol: &str) -> Result<()> {
         self.request.set_uri(uri);
         self.request.set_method(method);
@@ -371,7 +377,9 @@ impl Transaction {
     }
 
     /// Process the request line supplied as HTTP bytes, as v3's
-    /// `processURI(const char *uri, const char *method, const char *http_version)`.
+    /// `processURI(const char *uri, const char *method, const char *http_version)`,
+    /// except that `protocol` already carries `HTTP/`, as for
+    /// [`process_uri`](Self::process_uri).
     ///
     /// Invalid UTF-8 is retained with the engine's existing byte representation,
     /// so byte-aware operators inspect it without replacement characters, as
@@ -1264,7 +1272,7 @@ impl Transaction {
         // matches. The expansion waits for the first value: a rule whose
         // targets resolve to nothing never runs its operator.
         let expands_operand = !rule.operand_unresolvable && rule.operand_has_macro;
-        let mut within_words = None;
+        let mut within_list = None;
         let mut dynamic_operator: Option<Option<Arc<dyn Operator>>> = None;
 
         // Apply transformations and match every value, as the resolver
@@ -1285,9 +1293,9 @@ impl Transaction {
             let operator: &dyn Operator = if !expands_operand {
                 rule.operator.as_ref()
             } else if let Some(key) = plan.and_then(|p| p.within_tx_key.as_deref()) {
-                within_words.get_or_insert_with(|| {
-                    let words = self.tx.values(key).first().map_or("", String::as_str);
-                    crate::operators::WithinWords::new(words)
+                within_list.get_or_insert_with(|| {
+                    let list = self.tx.values(key).first().map_or("", String::as_str);
+                    crate::operators::WithinList::new(list)
                 })
             } else {
                 let compiled = dynamic_operator.get_or_insert_with(|| {

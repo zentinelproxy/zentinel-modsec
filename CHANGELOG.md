@@ -9,6 +9,13 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-11
+
+CRS conformance: 5,063 of 5,184 runnable cases, unchanged. Read **Changed**
+before upgrading: `@within` now finds the value anywhere in the expanded list,
+as ModSecurity v3 does, and matches an empty value, so `!@within` no longer
+fires on either.
+
 ### Changed
 
 - `@within` matches when the value occurs anywhere in the expanded list, and always matches an empty value, as ModSecurity v3 finds it with `std::string::find` (`src/operators/within.cc`). It compared whole space-separated words, so `1.1` was not within `HTTP/1.0 HTTP/1.1` and an empty value was within nothing; `!@within` now leaves both alone. CRS lists carry delimiters (`/proxy/`, `.bak/`) for this search, and the CRS count is unchanged.

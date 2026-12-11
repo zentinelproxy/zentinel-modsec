@@ -243,6 +243,17 @@ multipart processor. `REQUEST_BODY` always holds the raw body, whichever
 processor ran, so `ctl:forceRequestBodyVariable` is accepted and has nothing
 left to do.
 
+**Warnings when the rules load:** what the engine accepts but cannot honour
+loads anyway and is reported once, through
+[`tracing`](https://docs.rs/tracing) at `WARN`. That covers a `ctl:` control
+it does not implement, with the number of rules using it (for example
+`ctl:responseBodyAccess`, `ctl:requestBodyLimit` and `ctl:responseBodyLimit`,
+which ModSecurity v3 does not have either); a `setvar` outside `TX`; an XPath
+expression richer than `XML:/*` and `XML://@*`; a rule that can never match;
+and an unknown directive. The crate does not install a subscriber, so these
+are dropped unless the application sets one up, for example with
+`tracing_subscriber::fmt::init()`.
+
 ## CRS conformance
 
 The OWASP CRS ships a regression suite of request/expectation pairs, each

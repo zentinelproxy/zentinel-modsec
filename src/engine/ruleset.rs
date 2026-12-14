@@ -345,6 +345,7 @@ impl CompiledRuleset {
                 Directive::SecResponseBodyMimeTypesClear => {
                     ruleset.body_config.response_mime_types.clear()
                 }
+                Directive::SecParseXmlIntoArgs(mode) => ruleset.body_config.xml_args = mode,
                 Directive::SecRule(rule) => {
                     // A chained rule inherits the phase of its chain starter.
                     // ModSecurity does not allow a `phase` action on

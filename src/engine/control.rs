@@ -23,6 +23,7 @@ use std::collections::HashSet;
 
 use crate::parser::{ControlAction, Selection, VariableSpec};
 
+use super::body::XmlArgsMode;
 use super::ruleset::RuleEngineMode;
 
 /// An inclusive range of rule IDs, as written by `ctl:ruleRemoveById`.
@@ -101,6 +102,8 @@ pub enum CtlDirective {
     /// directive is satisfied either way. `Off` does not hide it either:
     /// removing an inspection target on request would only open a gap.
     ForceRequestBodyVariable(bool),
+    /// `ctl:parseXmlIntoArgs=On|Off|OnlyArgs`
+    ParseXmlIntoArgs(XmlArgsMode),
     /// A directive this engine does not implement.
     ///
     /// Kept as a distinct variant so it can be reported rather than discarded.
@@ -221,6 +224,15 @@ impl CtlDirective {
                 ),
             },
 
+            "parsexmlintoargs" => match XmlArgsMode::parse(value) {
+                Some(mode) => CtlDirective::ParseXmlIntoArgs(mode),
+                None => CtlDirective::unsupported(
+                    directive,
+                    value,
+                    "parseXmlIntoArgs accepts only On, Off or OnlyArgs",
+                ),
+            },
+
             "auditengine" => match value.to_ascii_lowercase().as_str() {
                 "on" => Self::AuditEngine(AuditEngineMode::On),
                 "off" => Self::AuditEngine(AuditEngineMode::Off),
@@ -308,6 +320,7 @@ pub struct TransactionControls {
     removed_targets_by_tag: Vec<(String, String, VariableSpec)>,
     request_body_access: Option<bool>,
     request_body_processor: Option<String>,
+    xml_args: Option<XmlArgsMode>,
     /// Unsupported directives already reported, so a rule that fires on every
     /// request does not produce a warning per request.
     reported: HashSet<String>,
@@ -373,6 +386,7 @@ impl TransactionControls {
             }
             CtlDirective::RequestBodyAccess(on) => self.request_body_access = Some(on),
             CtlDirective::RequestBodyProcessor(p) => self.request_body_processor = Some(p),
+            CtlDirective::ParseXmlIntoArgs(mode) => self.xml_args = Some(mode),
             // REQUEST_BODY is always populated; see the variant's docs.
             CtlDirective::ForceRequestBodyVariable(_) => {}
             CtlDirective::Unsupported {
@@ -571,6 +585,11 @@ impl TransactionControls {
         self.request_body_access.unwrap_or(default)
     }
 
+    /// `ctl:parseXmlIntoArgs` if a rule set it, else `SecParseXmlIntoArgs`.
+    pub(crate) fn xml_args_with_default(&self, default: XmlArgsMode) -> XmlArgsMode {
+        self.xml_args.unwrap_or(default)
+    }
+
     /// Body processor forced by `ctl:requestBodyProcessor`, if any.
     pub fn request_body_processor(&self) -> Option<&str> {
         self.request_body_processor.as_deref()
@@ -678,6 +697,26 @@ mod tests {
                 "ruleEngine={value}"
             );
         }
+    }
+
+    #[test]
+    fn parse_xml_into_args_values_are_case_insensitive() {
+        for (value, expected) in [
+            ("On", XmlArgsMode::On),
+            ("off", XmlArgsMode::Off),
+            ("OnlyArgs", XmlArgsMode::OnlyArgs),
+            ("onlyargs", XmlArgsMode::OnlyArgs),
+        ] {
+            assert_eq!(
+                CtlDirective::parse(&ctl("parseXmlIntoArgs", value)),
+                CtlDirective::ParseXmlIntoArgs(expected),
+                "parseXmlIntoArgs={value}"
+            );
+        }
+        assert!(matches!(
+            CtlDirective::parse(&ctl("parseXmlIntoArgs", "yes")),
+            CtlDirective::Unsupported { .. }
+        ));
     }
 
     #[test]

@@ -3,7 +3,7 @@
 //! `src/transaction.cc`: the boundary is strictly greater than the limit,
 //! zero means unbounded, and Reject discards the overflowing chunk.
 
-pub use crate::parser::BodyLimitAction;
+pub use crate::parser::{BodyLimitAction, XmlArgsMode};
 
 /// The configured request and response inspection policy.
 #[derive(Debug, Clone)]
@@ -23,6 +23,8 @@ pub struct BodyConfig {
     pub response_limit_action: Option<BodyLimitAction>,
     /// Media types to inspect. An empty list imposes no media-type filter.
     pub response_mime_types: Vec<String>,
+    /// `SecParseXmlIntoArgs`, unless overridden by ctl.
+    pub xml_args: XmlArgsMode,
 }
 
 impl Default for BodyConfig {
@@ -35,6 +37,7 @@ impl Default for BodyConfig {
             response_limit: 0,
             response_limit_action: None,
             response_mime_types: Vec::new(),
+            xml_args: XmlArgsMode::Off,
         }
     }
 }

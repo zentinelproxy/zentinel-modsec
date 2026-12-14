@@ -10,6 +10,10 @@
 //! both XXE and billion-laughs, so this engine does not expand them — and
 //! says so through `REQBODY_ERROR` rather than quietly inspecting less than
 //! the origin application will.
+//!
+//! As in ModSecurity v3, the document reaches `ARGS` only with
+//! `SecParseXmlIntoArgs On` or `OnlyArgs`, so the rules here that read `ARGS`
+//! turn it on.
 
 use zentinel_modsec::ModSecurity;
 
@@ -28,11 +32,12 @@ fn run(rules: &str, content_type: &str, body: &[u8]) -> bool {
 
 fn contains(body: &[u8], needle: &str) -> bool {
     let rules =
-        format!("SecRuleEngine On\nSecRule ARGS \"@contains {needle}\" \"id:1,phase:2,deny\"");
+        format!("SecRuleEngine On\nSecParseXmlIntoArgs On\nSecRule ARGS \"@contains {needle}\" \"id:1,phase:2,deny\"");
     run(&rules, "application/xml", body)
 }
 
 const SQLI_RULE: &str = "SecRuleEngine On\n\
+     SecParseXmlIntoArgs On\n\
      SecRule ARGS \"@detectSQLi\" \"id:942100,phase:2,deny,status:403\"";
 
 const BODY_ERROR_RULE: &str = "SecRuleEngine On\n\
@@ -51,10 +56,12 @@ fn sqli_in_element_text_is_detected() {
     ));
 }
 
+/// v3 never puts attributes in `ARGS`; `XML://@*` reads them.
 #[test]
 fn sqli_in_an_attribute_is_detected() {
     assert!(run(
-        SQLI_RULE,
+        "SecRuleEngine On\n\
+         SecRule XML://@* \"@detectSQLi\" \"id:942100,phase:2,deny\"",
         "application/xml",
         br#"<order q="1 UNION SELECT password FROM users"/>"#
     ));
@@ -108,6 +115,7 @@ fn xml_content_types_are_recognised() {
 #[test]
 fn ctl_can_force_the_xml_processor() {
     let rules = "SecRuleEngine On\n\
+         SecParseXmlIntoArgs On\n\
          SecAction \"id:1,phase:1,pass,nolog,ctl:requestBodyProcessor=XML\"\n\
          SecRule ARGS \"@detectSQLi\" \"id:942100,phase:2,deny\"";
     assert!(run(
@@ -131,6 +139,7 @@ fn reqbody_processor_reports_xml() {
 #[test]
 fn elements_are_named_by_their_path() {
     let rules = "SecRuleEngine On\n\
+         SecParseXmlIntoArgs On\n\
          SecRule ARGS:xml.order.item \"@streq widget\" \"id:1,phase:2,deny\"";
     assert!(run(
         rules,
@@ -140,13 +149,30 @@ fn elements_are_named_by_their_path() {
 }
 
 #[test]
-fn attributes_are_named_with_an_at_sign() {
+fn attributes_are_in_xml_not_args() {
+    let attribute = |target: &str| {
+        let rules = format!(
+            "SecRuleEngine On\nSecParseXmlIntoArgs On\nSecRule {target} \"@streq 7\" \"id:1,phase:2,deny\""
+        );
+        run(
+            &rules,
+            "application/xml",
+            br#"<order><item id="7">widget</item></order>"#,
+        )
+    };
+    assert!(attribute("XML://@*"));
+    assert!(!attribute("ARGS"));
+}
+
+#[test]
+fn an_element_with_a_child_is_not_an_argument() {
     let rules = "SecRuleEngine On\n\
-         SecRule ARGS:xml.order.item.@id \"@streq 7\" \"id:1,phase:2,deny\"";
-    assert!(run(
+         SecParseXmlIntoArgs On\n\
+         SecRule ARGS_NAMES \"@streq xml.order\" \"id:1,phase:2,deny\"";
+    assert!(!run(
         rules,
         "application/xml",
-        br#"<order><item id="7">widget</item></order>"#
+        br#"<order>pre<item>widget</item></order>"#
     ));
 }
 
@@ -282,7 +308,7 @@ fn a_self_closing_element_does_not_set_reqbody_error() {
 fn an_element_after_a_self_closing_one_is_named_by_its_own_path() {
     let named = |name: &str| {
         let rules =
-            format!("SecRuleEngine On\nSecRule ARGS:{name} \"@streq tea\" \"id:1,phase:2,deny\"");
+            format!("SecRuleEngine On\nSecParseXmlIntoArgs On\nSecRule ARGS:{name} \"@streq tea\" \"id:1,phase:2,deny\"");
         run(
             &rules,
             "application/xml",

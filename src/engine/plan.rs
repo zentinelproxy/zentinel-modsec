@@ -338,6 +338,7 @@ const BODY: u64 = 1 << 1;
 const COOKIE: u64 = 1 << 2;
 const FILE: u64 = 1 << 3;
 const PART_HEADER: u64 = 1 << 4;
+const XML: u64 = 1 << 5;
 const ALWAYS: u64 = 1 << 63;
 
 // A collision only sends the rule to the ordinary resolver.
@@ -365,7 +366,8 @@ fn presence_source(spec: &VariableSpec) -> u64 {
     match spec.name {
         Args | ArgsNames => QUERY | BODY,
         ArgsGet | ArgsGetNames => QUERY,
-        ArgsPost | ArgsPostNames | Xml => BODY,
+        ArgsPost | ArgsPostNames => BODY,
+        Xml => XML,
         RequestCookies | RequestCookiesNames => COOKIE,
         Files | FilesNames => FILE,
         MultipartPartHeaders => PART_HEADER,
@@ -394,8 +396,9 @@ fn sources(spec: &VariableSpec) -> u8 {
     match spec.name {
         VariableName::Args => GET_VALUES | POST_VALUES,
         VariableName::ArgsGet => GET_VALUES,
-        // The XML body is flattened into the POST arguments.
-        VariableName::ArgsPost | VariableName::Xml => POST_VALUES,
+        // `XML:` is pruned by its presence only; it could get a width slot
+        // if XML-heavy rulesets show up in profiles.
+        VariableName::ArgsPost => POST_VALUES,
         VariableName::ArgsNames => GET_NAMES | POST_NAMES,
         VariableName::ArgsGetNames => GET_NAMES,
         VariableName::ArgsPostNames => POST_NAMES,
@@ -491,6 +494,7 @@ impl Widths {
             (&request.cookies, COOKIE),
             (&request.files, FILE),
             (&request.multipart_part_headers, PART_HEADER),
+            (&request.xml, XML),
         ] {
             if collection.keys() != 0 {
                 present |= bit;
@@ -1124,6 +1128,7 @@ mod tests {
     #[test]
     fn targets_ruled_out_by_the_request_match_the_same() {
         let rules = r#"
+            SecParseXmlIntoArgs On
             SecRule ARGS "@rx ^[a-z]{6,}$" "id:10,phase:1,pass"
             SecRule ARGS "@rx ^[a-z]{6,}$" "id:11,phase:2,pass,log,logdata:'%{MATCHED_VAR_NAME}=%{MATCHED_VAR}'"
             SecRule ARGS_GET|ARGS_POST "@rx ^[a-z ]{8,}$" "id:12,phase:2,pass"

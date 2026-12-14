@@ -609,9 +609,9 @@ impl<'a> VariableResolver<'a> {
     /// Visit an `XML:` target against the flattened XML body.
     ///
     /// The XML body processor flattens element text to `xml.<path>` and
-    /// attributes to `xml.<path>.@<name>` in `ARGS`. `XML:/*` and `XML://@*`
-    /// are exactly those two sets, so they are answered from the flattening
-    /// rather than by evaluating XPath.
+    /// attributes to `xml.<path>.@<name>` in its own collection. `XML:/*` and
+    /// `XML://@*` are exactly those two sets, so they are answered from the
+    /// flattening rather than by evaluating XPath.
     ///
     /// Values are reported under their XPath-style name -- `xml.order.item.@id`
     /// is reported as `XML:/order/item/@id` -- so `%{MATCHED_VAR_NAME}` in a
@@ -630,7 +630,7 @@ impl<'a> VariableResolver<'a> {
         };
 
         let request: &'a RequestData = self.request;
-        for (name, value) in request.args_post.iter() {
+        for (name, value) in request.xml.iter() {
             let Some(path) = name.strip_prefix("xml.") else {
                 continue;
             };

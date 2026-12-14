@@ -54,6 +54,9 @@ pub enum Directive {
     SecResponseBodyMimeType(Vec<String>),
     /// Clear the configured response media types.
     SecResponseBodyMimeTypesClear,
+    /// SecParseXmlIntoArgs directive - whether the XML body processor adds
+    /// the document's leaf elements to `ARGS`.
+    SecParseXmlIntoArgs(XmlArgsMode),
     /// SecComponentSignature directive - a name for the rule set's
     /// components, which v3 writes into the audit log.
     SecComponentSignature(String),
@@ -205,6 +208,32 @@ impl SecRule {
             }
         }
         2 // Default phase is 2 (request body)
+    }
+}
+
+/// `SecParseXmlIntoArgs` and `ctl:parseXmlIntoArgs`: whether, and how, the
+/// XML body processor puts the document into `ARGS`, as ModSecurity v3 does
+/// (`request_body_processor/xml.cc`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum XmlArgsMode {
+    /// The document is only in `XML:`, v3's default.
+    #[default]
+    Off,
+    /// The document is in `XML:`, and its leaf elements are in `ARGS`.
+    On,
+    /// The leaf elements are in `ARGS`, and `XML:` is empty.
+    OnlyArgs,
+}
+
+impl XmlArgsMode {
+    /// `On`, `Off` or `OnlyArgs`, compared without case as v3's scanner does.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.to_ascii_lowercase().as_str() {
+            "on" => Some(Self::On),
+            "off" => Some(Self::Off),
+            "onlyargs" => Some(Self::OnlyArgs),
+            _ => None,
+        }
     }
 }
 

@@ -30,7 +30,7 @@ pub use action::{
 };
 pub use directive::{
     BodyLimitAction, Directive, RuleEngineMode, RuleIdSelector, SecAction, SecMarker, SecRule,
-    UnicodeMapFile, UpdateTargetById, UpdateTargetByMetadata,
+    UnicodeMapFile, UpdateTargetById, UpdateTargetByMetadata, XmlArgsMode,
 };
 pub use lexer::{Lexer, Token, TokenKind};
 pub use operator::{OperatorName, OperatorSpec};
@@ -310,6 +310,16 @@ impl Parser {
                     ));
                 }
                 Ok(Directive::SecResponseBodyMimeTypesClear)
+            }
+            "secparsexmlintoargs" => {
+                let value = self.expect_argument(lexer, "SecParseXmlIntoArgs")?;
+                let mode = XmlArgsMode::parse(&value).ok_or_else(|| {
+                    Error::parse(
+                        format!("invalid SecParseXmlIntoArgs value: {value} (expected On, Off or OnlyArgs)"),
+                        self.location.to_string(),
+                    )
+                })?;
+                Ok(Directive::SecParseXmlIntoArgs(mode))
             }
             "include" => self.parse_include(lexer),
             "secunicodemapfile" => Ok(Directive::SecUnicodeMapFile(

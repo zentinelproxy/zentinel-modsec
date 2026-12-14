@@ -27,6 +27,10 @@ pub struct RequestData {
     pub args_post: HashMapCollection,
     /// Cookies.
     pub cookies: HashMapCollection,
+    /// The XML body flattened for `XML:` targets: element text as
+    /// `xml.<path>`, attributes as `xml.<path>.@<name>`. Empty with
+    /// `SecParseXmlIntoArgs OnlyArgs`, as v3 then builds no document.
+    pub xml: HashMapCollection,
     /// Multipart part headers (key = part name, value = full header line),
     /// populated by the multipart body processor. Mirrors ModSecurity's
     /// `MULTIPART_PART_HEADERS` collection.
@@ -305,13 +309,12 @@ impl RequestData {
         Ok(())
     }
 
-    /// Parse an XML body, flattening element text and attributes into
-    /// `args_post`.
+    /// Parse an XML body.
     ///
     /// ModSecurity exposes XML through an XPath-selected `XML:` variable. That
-    /// needs an XPath engine, which this does not have — so instead each text
-    /// node and attribute becomes an argument named by its element path,
-    /// prefixed `xml.`:
+    /// needs an XPath engine, which this does not have, so each text node and
+    /// attribute is kept in `xml`, named by its element path, prefixed `xml.`,
+    /// and `XML:/*` and `XML://@*` are answered from it:
     ///
     /// ```text
     /// <order><item id="7">widget</item></order>
@@ -319,14 +322,21 @@ impl RequestData {
     ///      xml.order.item.@id  = 7
     /// ```
     ///
-    /// That is not ModSecurity-compatible naming, and rules written against
-    /// `XML:/order/item` will not match it. It is chosen because the
-    /// alternative was leaving XML bodies uninspected entirely: with this,
-    /// `SecRule ARGS "@detectSQLi"` covers XML payloads the same way it covers
-    /// form and JSON ones, which is what the common rulesets actually do.
+    /// `mode` is `SecParseXmlIntoArgs`. With `On` or `OnlyArgs`, each leaf
+    /// element (one with no child element) is also an argument in `ARGS`, as
+    /// v3's SAX handler adds it (`MSCSAXHandler`, `request_body_processor/xml.cc`):
+    /// named by the local names of its path under the pseudo root `xml`, its
+    /// value the element's text as written, whitespace and an empty element
+    /// included, attributes not at all. `OnlyArgs` leaves `xml` empty. With
+    /// `Off`, v3's default, the document is not in `ARGS`.
+    ///
+    /// ```text
+    /// <order><item id="7">widget</item></order>
+    ///   -> ARGS:xml.order.item = widget
+    /// ```
     ///
     /// The whole document's text is also available as `REQUEST_BODY`.
-    pub fn parse_xml_body(&mut self) -> Result<(), String> {
+    pub fn parse_xml_body(&mut self, mode: crate::parser::XmlArgsMode) -> Result<(), String> {
         use quick_xml::events::Event;
 
         self.body_processor = "XML".to_string();
@@ -341,19 +351,26 @@ impl RequestData {
         // closed like any other element.
         reader.config_mut().expand_empty_elements = true;
 
+        let into_xml = mode != crate::parser::XmlArgsMode::OnlyArgs;
+        let into_args = mode != crate::parser::XmlArgsMode::Off;
+
         let mut path: Vec<String> = Vec::new();
+        // The local names of `path`, for the argument names.
+        let mut local_path: Vec<String> = Vec::new();
+        // Whether each open element has a child element so far.
+        let mut has_child: Vec<bool> = Vec::new();
         // Text arrives in fragments, split around entity references. Buffering
         // per element and flushing on the closing tag keeps a value whole: a
         // payload written as `UNION&#32;SELECT` would otherwise be split into
         // pieces small enough for every rule to miss.
         let mut text: Vec<String> = Vec::new();
-        let mut count = 0usize;
+        let (mut xml_count, mut args_count) = (0usize, 0usize);
         let mut unresolved_entity: Option<String> = None;
         let mut buf = Vec::new();
 
         macro_rules! cap {
-            ($name:expr, $value:expr) => {
-                if push_xml_arg(&$name, $value, &mut self.args_post, &mut count) {
+            ($into:ident, $count:ident, $name:expr, $value:expr) => {
+                if push_xml_arg(&$name, $value, &mut self.$into, &mut $count) {
                     let msg = xml_limit_message();
                     self.body_error = Some(msg.clone());
                     return Err(msg);
@@ -382,6 +399,11 @@ impl RequestData {
                         return Err(msg);
                     }
                     path.push(decode_name(e.name().as_ref()));
+                    local_path.push(decode_name(e.local_name().as_ref()));
+                    if let Some(parent) = has_child.last_mut() {
+                        *parent = true;
+                    }
+                    has_child.push(false);
                     text.push(String::new());
 
                     // An attribute that is not well-formed (a value without
@@ -410,19 +432,27 @@ impl RequestData {
                             )
                             .map(|v| v.into_owned())
                             .unwrap_or_default();
-                        let name = format!("xml.{}.@{}", path.join("."), attr_name);
-                        cap!(name, value);
+                        if into_xml {
+                            let name = format!("xml.{}.@{}", path.join("."), attr_name);
+                            cap!(xml, xml_count, name, value);
+                        }
                     }
                 }
                 Ok(Event::End(_)) => {
                     if let Some(collected) = text.pop() {
                         let trimmed = collected.trim();
-                        if !trimmed.is_empty() && !path.is_empty() {
+                        if into_xml && !trimmed.is_empty() && !path.is_empty() {
                             let name = format!("xml.{}", path.join("."));
-                            cap!(name, trimmed.to_string());
+                            cap!(xml, xml_count, name, trimmed.to_string());
+                        }
+                        if into_args && has_child.last() == Some(&false) {
+                            let name = format!("xml.{}", local_path.join("."));
+                            cap!(args_post, args_count, name, collected);
                         }
                     }
                     path.pop();
+                    local_path.pop();
+                    has_child.pop();
                 }
                 Ok(Event::Text(e)) => {
                     if let (Some(current), Ok(t)) = (text.last_mut(), e.decode()) {

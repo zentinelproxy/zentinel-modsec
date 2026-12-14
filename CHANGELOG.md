@@ -9,6 +9,18 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 ## [Unreleased]
 
+CRS conformance: 5,063 of 5,184 runnable cases, unchanged. Read **Changed**
+before upgrading: an XML request body is no longer in `ARGS` or `ARGS_NAMES`
+unless `SecParseXmlIntoArgs On` (or `OnlyArgs`) says so, as in ModSecurity v3.
+
+### Added
+
+- `SecParseXmlIntoArgs On|Off|OnlyArgs` and `ctl:parseXmlIntoArgs=On|Off|OnlyArgs`, as in ModSecurity v3 (`request_body_processor/xml.cc`, #189). With `On`, each leaf element of an XML body is also an argument named `xml.` and the local names of its path (`<order><item>w</item></order>` gives `ARGS:xml.order.item`), its value the element's text as written; attributes never are. `OnlyArgs` does the same and leaves `XML:` empty. The ctl action, set in phase 1, decides for one transaction. An invalid value fails the load.
+
+### Changed
+
+- The XML body processor no longer flattens every element's text and every attribute into `ARGS` and `ARGS_NAMES`. The default is `SecParseXmlIntoArgs Off`, as in v3, so the document is only in `XML:/*` and `XML://@*`, which CRS names next to `ARGS` in every rule that reads XML. A rule written only against `ARGS` no longer sees XML bodies; set `SecParseXmlIntoArgs On` to keep it working, and note the names changed: attributes (`xml.order.item.@id`) are gone, an element with a child element is no argument, a namespaced element is named by its local name, and the value is no longer trimmed. `REQUEST_BODY` still holds the raw body. The CRS count is unchanged; its 30 cases expecting no match on Java keywords in XML element and attribute names still fail, as they match `REQUEST_BODY`, which v3 also sets with the XML processor (`Transaction::processRequestBody`, `src/transaction.cc`).
+
 ## [0.19.0] - 2026-12-11
 
 CRS conformance: 5,063 of 5,184 runnable cases, unchanged. Read **Changed**

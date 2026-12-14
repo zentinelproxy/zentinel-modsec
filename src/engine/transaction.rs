@@ -515,7 +515,10 @@ impl Transaction {
     /// As with JSON, a failure is not fatal: phase 2 still runs so a rule
     /// testing `REQBODY_ERROR` can act on it.
     fn process_xml_body(&mut self) {
-        if let Err(e) = self.request.parse_xml_body() {
+        let mode = self
+            .controls
+            .xml_args_with_default(self.ruleset.body_config().xml_args);
+        if let Err(e) = self.request.parse_xml_body(mode) {
             tracing::debug!(
                 error = %e,
                 "request body could not be processed as XML; REQBODY_ERROR is set"

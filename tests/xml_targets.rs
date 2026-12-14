@@ -1,11 +1,10 @@
 //! `XML:` rule targets, resolved against the flattened XML body.
 //!
 //! ModSecurity selects XML through XPath. This engine has no XPath evaluator
-//! and flattens XML bodies into `ARGS` instead — which already covers stock
-//! CRS, because 175 of the 176 CRS rules naming an `XML:` target also name
-//! `ARGS` in the same rule. But a rule targeting `XML:` *alone* used to resolve
-//! to nothing and match nothing, with no complaint at load time, and that is
-//! the failure mode this engine should never have.
+//! and flattens XML bodies into a collection of its own instead. A rule
+//! targeting `XML:` used to resolve to nothing and match nothing, with no
+//! complaint at load time, and that is the failure mode this engine should
+//! never have.
 //!
 //! The two selectors CRS actually writes — `XML:/*` (177 occurrences) and
 //! `XML://@*` (176) — are exactly the element-text and attribute halves of the
@@ -131,7 +130,8 @@ fn an_xml_target_is_empty_when_the_body_is_not_xml() {
 
 #[test]
 fn the_stock_crs_target_list_still_works() {
-    // 175 of 176 CRS rules naming XML: also name ARGS. Both halves must fire.
+    // 175 of 176 CRS rules naming XML: also name ARGS. With the default
+    // `SecParseXmlIntoArgs Off` the XML: targets alone must catch both.
     let rule = "SecRuleEngine On\n\
         SecRule ARGS|ARGS_NAMES|XML:/*|XML://@* \"@detectSQLi\" \"id:942100,phase:2,deny\"";
     assert!(blocks(rule, format!("<o><q>{SQLI}</q></o>").as_bytes()));

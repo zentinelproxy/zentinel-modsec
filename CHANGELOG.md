@@ -9,6 +9,8 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-22
+
 CRS conformance: 5,063 of 5,184 runnable cases, unchanged. Read **Changed**
 before upgrading: an XML request body is no longer in `ARGS` or `ARGS_NAMES`
 unless `SecParseXmlIntoArgs On` (or `OnlyArgs`) says so, as in ModSecurity v3.

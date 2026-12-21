@@ -2,12 +2,17 @@
 //! surface as arguments (zentinelproxy/zentinel-modsec#60). Flattened, the
 //! name `xml.o:order.@xmlns:o` put `xmlns` into ARGS_NAMES, which CRS 941130
 //! reads as an XSS attribute vector -- so every namespaced body was blocked.
+//!
+//! With `SecParseXmlIntoArgs On` an attribute is never an argument, as in
+//! ModSecurity v3, and an element is named by its local name; the rule below
+//! turns it on so that path is covered too.
 
 use zentinel_modsec::ModSecurity;
 
 /// The part of CRS 941130 that fired: `xmlns` in an argument name.
 const RULE_941130_SHAPE: &str = "SecRuleEngine On\n\
     SecRequestBodyAccess On\n\
+    SecParseXmlIntoArgs On\n\
     SecRule ARGS_NAMES \"@rx (?i)xmlns\" \"id:941130,phase:2,deny,status:403\"";
 
 fn run(rules: &str, body: &str) -> zentinel_modsec::engine::Transaction {
@@ -53,21 +58,25 @@ fn a_nested_declaration_is_not_an_argument() {
 }
 
 #[test]
-fn element_text_and_other_attributes_are_still_arguments() {
+fn element_text_and_other_attributes_are_still_inspected() {
     let body = r#"<o:order xmlns:o="urn:x" o:id="7"><o:item>widget</o:item></o:order>"#;
+    // v3 names the argument by local names (`MSCSAXHandler::onStartElement`).
     let item = "SecRuleEngine On\n\
-        SecRule ARGS:xml.o:order.o:item \"@streq widget\" \"id:1,phase:2,deny\"";
+        SecParseXmlIntoArgs On\n\
+        SecRule ARGS:xml.order.item \"@streq widget\" \"id:1,phase:2,deny\"";
     assert!(blocked(item, body));
     let attr = "SecRuleEngine On\n\
-        SecRule ARGS:xml.o:order.@o:id \"@streq 7\" \"id:2,phase:2,deny\"";
+        SecRule XML://@* \"@streq 7\" \"id:2,phase:2,deny\"";
     assert!(blocked(attr, body));
 }
 
 #[test]
-fn an_attribute_that_merely_starts_with_xmlns_is_still_an_argument() {
+fn an_attribute_that_merely_starts_with_xmlns_is_still_inspected() {
     // `xmlnsfoo` is an ordinary attribute, not a declaration.
     let body = r#"<order xmlnsfoo="bar"><item>widget</item></order>"#;
-    assert!(blocked(RULE_941130_SHAPE, body));
+    let rules = "SecRuleEngine On\n\
+        SecRule XML://@* \"@streq bar\" \"id:1,phase:2,deny\"";
+    assert!(blocked(rules, body));
 }
 
 #[test]

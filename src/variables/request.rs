@@ -63,9 +63,10 @@ pub struct RequestData {
     /// When the transaction was created. `DURATION` counts from here, on
     /// the monotonic clock so that a wall-clock step cannot skew it.
     pub(crate) started: Option<std::time::Instant>,
-    /// Name of the body processor that handled the request body
-    /// (`MULTIPART`, `URLENCODED`, `JSON`, or empty when none ran). Backs
-    /// `REQBODY_PROCESSOR`.
+    /// Name of the body processor for the request body (`MULTIPART`,
+    /// `URLENCODED`, `JSON`, `XML`, or empty when none is selected). Before
+    /// the body is processed, the one its Content-Type or
+    /// `ctl:requestBodyProcessor` selects. Backs `REQBODY_PROCESSOR`.
     pub body_processor: String,
     /// Why the body processor could not process the body, if it failed.
     ///

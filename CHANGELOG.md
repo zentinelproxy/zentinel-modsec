@@ -9,6 +9,10 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 ## [Unreleased]
 
+### Changed
+
+- `REQBODY_PROCESSOR` is set before phase 1 runs, as in ModSecurity v3 (#200): to `MULTIPART` or `URLENCODED` from the Content-Type (`Transaction::addRequestHeader`, `src/transaction.cc`), and to the processor `ctl:requestBodyProcessor` names as soon as the action runs. It was empty until the body was processed, so CRS 920400 never fired and `tx.max_file_size` was not enforced. With `tx.enforce_bodyproc_urlencoded` set, CRS 901350 now forces the form processor only on a request that has none, where it used to replace the multipart, JSON or XML processor too.
+
 ## [0.20.0] - 2026-12-22
 
 CRS conformance: 5,063 of 5,184 runnable cases, unchanged. Read **Changed**

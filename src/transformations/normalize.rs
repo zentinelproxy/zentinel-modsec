@@ -115,16 +115,24 @@ impl Transformation for CompressWhitespace {
     }
 }
 
-/// Remove whitespace transformation.
+/// Remove whitespace transformation. Removes ASCII whitespace and the bytes
+/// 0xA0 and 0xC2, as v3 does (`remove_whitespace.cc`). Those two make up the
+/// UTF-8 NBSP, but v3 also removes them from other characters.
 pub struct RemoveWhitespace;
 
 impl Transformation for RemoveWhitespace {
     fn transform<'a>(&self, input: &'a str) -> Cow<'a, str> {
-        let result: String = input.chars().filter(|c| !c.is_whitespace()).collect();
-        if result == input {
+        let bytes = crate::bytes::request_bytes(input);
+        let mut kept = Vec::with_capacity(bytes.len());
+        kept.extend(
+            bytes
+                .iter()
+                .filter(|&&b| !is_ascii_whitespace_char(b) && b != 0xa0 && b != 0xc2),
+        );
+        if kept.len() == bytes.len() {
             Cow::Borrowed(input)
         } else {
-            Cow::Owned(result)
+            Cow::Owned(crate::bytes::text_from_vec(kept))
         }
     }
 
@@ -896,6 +904,20 @@ mod tests {
     fn test_remove_whitespace() {
         let t = RemoveWhitespace;
         assert_eq!(t.transform("hello world"), "helloworld");
+        for (input, output) in [
+            (&b" a\t\n\x0b\x0c\rb "[..], &b"ab"[..]),
+            // NBSP in Latin-1 and in UTF-8
+            (b"a\xa0b\xc2\xa0c", b"abc"),
+            // The same bytes in other characters
+            (b"\xc3\xa0 \xc2\xa3", b"\xc3\xa3"),
+            // Unicode whitespace without these bytes is kept
+            ("a\u{2003}b".as_bytes(), "a\u{2003}b".as_bytes()),
+            (b"\xff\xe9", b"\xff\xe9"),
+        ] {
+            let text = crate::bytes::text(input);
+            let removed = t.transform(&text);
+            assert_eq!(&*crate::bytes::request_bytes(&removed), output, "{text:?}");
+        }
     }
 
     #[test]

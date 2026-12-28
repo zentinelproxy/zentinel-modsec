@@ -249,14 +249,126 @@ impl Transformation for HexDecode {
 /// HTML entity decode transformation.
 pub struct HtmlEntityDecode;
 
+/// Names that need no `;` even before a letter or digit, so `&ltimg` is
+/// `<img` (`LEGACY_ENTITY` in `html_entity_decode.cc`).
+const LEGACY_ENTITIES: &[(&[u8], u8)] = &[
+    (b"amp", b'&'),
+    (b"gt", b'>'),
+    (b"lt", b'<'),
+    (b"nbsp", 0xa0),
+    (b"quot", b'"'),
+    (b"shy", 0xad),
+];
+
+/// Look up the letters and digits after an `&` in v3's list of 44 names
+/// (`named_entities` in `html_entity_decode.cc`), in any case. Returns the
+/// decoded byte and the length of the name.
+fn named_entity(token: &[u8]) -> Option<(u8, usize)> {
+    // One byte more than the longest name, so that a longer token matches none.
+    let mut buf = [0; 17];
+    let lower = &mut buf[..token.len().min(17)];
+    lower.copy_from_slice(&token[..lower.len()]);
+    lower.make_ascii_lowercase();
+    let byte = match &*lower {
+        b"apos" => b'\'',
+        b"ast" | b"midast" => b'*',
+        b"bsol" => b'\\',
+        b"colon" => b':',
+        b"comma" => b',',
+        b"commat" => b'@',
+        b"diacriticalgrave" | b"grave" => b'`',
+        b"dollar" => b'$',
+        b"equals" => b'=',
+        b"excl" => b'!',
+        b"hat" => b'^',
+        b"lbrace" | b"lcub" => b'{',
+        b"lbrack" | b"lsqb" => b'[',
+        b"lowbar" | b"underbar" => b'_',
+        b"lpar" => b'(',
+        b"newline" => b'\n',
+        b"nonbreakingspace" => 0xa0,
+        b"num" => b'#',
+        b"percnt" => b'%',
+        b"period" => b'.',
+        b"plus" => b'+',
+        b"quest" => b'?',
+        b"rbrace" | b"rcub" => b'}',
+        b"rbrack" | b"rsqb" => b']',
+        b"rpar" => b')',
+        b"semi" => b';',
+        b"sol" => b'/',
+        b"tab" => b'\t',
+        b"verbar" | b"vert" | b"verticalline" => b'|',
+        _ => {
+            return LEGACY_ENTITIES
+                .iter()
+                .find(|(name, _)| lower.starts_with(name))
+                .map(|&(name, byte)| (byte, name.len()));
+        }
+    };
+    Some((byte, token.len()))
+}
+
+/// Decode one entity, given the input after its `&`. Returns the decoded byte
+/// and the length of the entity without the `&` and the `;`.
+fn html_entity(rest: &[u8]) -> Option<(u8, usize)> {
+    if rest.first() != Some(&b'#') {
+        let len = rest
+            .iter()
+            .take_while(|b| b.is_ascii_alphanumeric())
+            .count();
+        // The shortest names have two letters.
+        if len < 2 {
+            return None;
+        }
+        return named_entity(&rest[..len]);
+    }
+    let (start, radix) = match rest.get(1) {
+        Some(b'x' | b'X') => (2, 16),
+        _ => (1, 10),
+    };
+    let mut code = 0i64;
+    let mut end = start;
+    while let Some(digit) = rest.get(end).and_then(|&b| char::from(b).to_digit(radix)) {
+        // v3 reads the number with `strtol`, which saturates too.
+        code = code
+            .saturating_mul(i64::from(radix))
+            .saturating_add(i64::from(digit));
+        end += 1;
+    }
+    (end > start).then_some((code as u8, end))
+}
+
+/// Decode HTML entities as v3 does (`html_entity_decode.cc`). The `;` is
+/// optional, and a number is decoded to its low byte. Anything that is not a
+/// known entity is kept. `None` when nothing was decoded.
+fn html_entity_decode(input: &str) -> Option<String> {
+    let input = crate::bytes::request_bytes(input);
+    let mut out = Vec::new();
+    let mut run = 0;
+    let mut i = 0;
+    while let Some(offset) = memchr::memchr(b'&', &input[i..]) {
+        let at = i + offset;
+        i = at + 1;
+        if let Some((byte, len)) = html_entity(&input[i..]) {
+            out.reserve(input.len() - run);
+            out.extend_from_slice(&input[run..at]);
+            out.push(byte);
+            i += len;
+            i += usize::from(input.get(i) == Some(&b';'));
+            run = i;
+        }
+    }
+    if run == 0 {
+        return None;
+    }
+    out.extend_from_slice(&input[run..]);
+    Some(crate::bytes::text_from_vec(out))
+}
+
 impl Transformation for HtmlEntityDecode {
     fn transform<'a>(&self, input: &'a str) -> Cow<'a, str> {
-        let decoded = html_escape::decode_html_entities(input);
-        if decoded == input {
-            Cow::Borrowed(input)
-        } else {
-            Cow::Owned(decoded.into_owned())
-        }
+        html_entity_decode(input).map_or(Cow::Borrowed(input), Cow::Owned)
     }
 
     // An entity starts with `&`.
@@ -551,6 +663,103 @@ mod tests {
         let t = HtmlEntityDecode;
         assert_eq!(t.transform("&lt;script&gt;"), "<script>");
         assert_eq!(t.transform("&#60;"), "<");
+    }
+
+    /// Expected values are those of `html_entity_decode.cc` in v3.0.19.
+    #[test]
+    fn html_entities_decode_as_in_v3() {
+        for (input, decoded) in [
+            // The `;` is optional
+            (&b"&#60script&#62"[..], &b"<script>"[..]),
+            (b"&#x3cb>&#X3E", b"\xcb>>"),
+            (b"&lt &gt;&amp", b"< >&"),
+            // A number is its low byte; one that overflows is `LONG_MAX`
+            (b"&#x13c;&#316;&#0;", b"<<\0"),
+            (b"&#xe9;", b"\xe9"),
+            (b"&#x1000000000000003c;", b"\xff"),
+            (b"&#9223372036854775868;", b"\xff"),
+            (b"&#195;&#169;", "\u{e9}".as_bytes()),
+            // Names in any case; legacy names end before a letter or digit
+            (b"&LT;&Colon;&NewLine;&nbsp;", b"<:\n\xa0"),
+            (b"&LTimg&ltest;&quotx", b"<img<est;\"x"),
+            (b"&ampx&gtx&nbspx&shyx", b"&x>x\xa0x\xadx"),
+            (
+                b"&ltimes;&gtaaaaaaaaaaaaaaaaaaaa",
+                b"<imes;>aaaaaaaaaaaaaaaaaaaa",
+            ),
+            (b"&nonbreakingspaces;", b"&nonbreakingspaces;"),
+            (b"&colonx;&eacute;", b"&colonx;&eacute;"),
+            // Not an entity
+            (b"&&#;&#x;&#xg&;& &#", b"&&#;&#x;&#xg&;& &#"),
+            (b"&#&#60&", b"&#<&"),
+            (b"\xff&lt;\xfe", b"\xff<\xfe"),
+            // The result is not decoded again
+            (b"&amp;lt;", b"&lt;"),
+        ] {
+            let text = crate::bytes::text(input);
+            assert_eq!(decoded_bytes(&HtmlEntityDecode, &text), decoded, "{text:?}");
+        }
+        for input in ["", "a;b", "a & b", "&eacute;", "&#"] {
+            assert!(matches!(
+                HtmlEntityDecode.transform(input),
+                Cow::Borrowed(_)
+            ));
+        }
+    }
+
+    /// All 44 names in v3's list.
+    #[test]
+    fn html_entity_names_are_those_of_v3() {
+        for (names, byte) in [
+            ("amp", b'&'),
+            ("apos", b'\''),
+            ("ast midast", b'*'),
+            ("bsol", b'\\'),
+            ("colon", b':'),
+            ("comma", b','),
+            ("commat", b'@'),
+            ("diacriticalgrave grave", b'`'),
+            ("dollar", b'$'),
+            ("equals", b'='),
+            ("excl", b'!'),
+            ("gt", b'>'),
+            ("hat", b'^'),
+            ("lbrace lcub", b'{'),
+            ("lbrack lsqb", b'['),
+            ("lowbar underbar", b'_'),
+            ("lpar", b'('),
+            ("lt", b'<'),
+            ("nbsp nonbreakingspace", 0xa0),
+            ("newline", b'\n'),
+            ("num", b'#'),
+            ("percnt", b'%'),
+            ("period", b'.'),
+            ("plus", b'+'),
+            ("quest", b'?'),
+            ("quot", b'"'),
+            ("rbrace rcub", b'}'),
+            ("rbrack rsqb", b']'),
+            ("rpar", b')'),
+            ("semi", b';'),
+            ("shy", 0xad),
+            ("sol", b'/'),
+            ("tab", b'\t'),
+            ("verbar vert verticalline", b'|'),
+        ] {
+            for name in names.split(' ') {
+                for entity in [
+                    format!("&{name};"),
+                    format!("&{name}"),
+                    format!("&{};", name.to_uppercase()),
+                ] {
+                    assert_eq!(
+                        decoded_bytes(&HtmlEntityDecode, &entity),
+                        [byte],
+                        "{entity}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

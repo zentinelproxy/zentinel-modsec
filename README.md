@@ -265,7 +265,7 @@ naming the rule IDs that must, or must not, appear in the log for a request.
 | | |
 |---|---|
 | Corpus | CRS `main` (4.31.0-dev), pinned commit in `.github/workflows/ci.yml` |
-| Passing | **5,063 of 5,184 runnable cases (97.7%)** (`MIN_PASSING`) |
+| Passing | **5,064 of 5,184 runnable cases (97.7%)** (`MIN_PASSING`) |
 
 ```bash
 mkdir -p test-rules
@@ -317,6 +317,7 @@ substitutes for the other.
 | `@rx` matches bytes with DOTALL, as PCRE without UTF | 5,043 |
 | Multipart processor follows v3, with `MULTIPART_STRICT_ERROR` and the `MULTIPART_*` flags | 5,060 |
 | `SecUnicodeMapFile` maps `%uXXXX` in `t:urlDecodeUni` ([#176](https://github.com/zentinelproxy/zentinel-modsec/issues/176)) | 5,063 |
+| `REQBODY_PROCESSOR` set before phase 1 ([#200](https://github.com/zentinelproxy/zentinel-modsec/issues/200)) | 5,064 |
 
 Two of those were bypasses: the `+` encoding and the missing `=` each let a
 payload reach the application while the engine inspected nothing.

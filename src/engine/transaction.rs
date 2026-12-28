@@ -51,6 +51,23 @@ fn is_xml_content_type(ct_lower: &str) -> bool {
     media_type == "application/xml" || media_type == "text/xml" || media_type.ends_with("+xml")
 }
 
+/// The body processor a lowercased Content-Type announces before the body is
+/// read, which is what `REQBODY_PROCESSOR` holds in phase 1.
+///
+/// Only the two v3 sets when the header is added (`Transaction::addRequestHeader`,
+/// `src/transaction.cc`). JSON and XML are left out as they are there: v3
+/// selects them by `ctl:requestBodyProcessor`, and CRS 901340 and the rules
+/// after it read an empty variable as "none selected yet".
+fn announced_body_processor(ct_lower: &str) -> Option<&'static str> {
+    if ct_lower.starts_with("multipart/form-data") {
+        Some("MULTIPART")
+    } else if ct_lower.starts_with("application/x-www-form-urlencoded") {
+        Some("URLENCODED")
+    } else {
+        None
+    }
+}
+
 /// A ModSecurity transaction for processing a single request.
 pub struct Transaction {
     /// Compiled ruleset reference.
@@ -414,8 +431,29 @@ impl Transaction {
     /// Process request headers (Phase 1).
     pub fn process_request_headers(&mut self) -> Result<()> {
         self.phase = Phase::RequestHeaders;
+        // From the Content-Type `process_request_body` goes by, so that phase 1
+        // rules see the processor the body will get.
+        let (_, ct_lower) = self.content_type();
+        if let Some(processor) = announced_body_processor(&ct_lower) {
+            self.request.body_processor = processor.to_string();
+        }
         self.run_phase(Phase::RequestHeaders)?;
         Ok(())
+    }
+
+    /// The Content-Type that selects the body processor: the first one sent, as
+    /// sent, and lowercased without leading whitespace (empty when absent).
+    fn content_type(&self) -> (Option<String>, String) {
+        let content_type = self
+            .request
+            .headers
+            .get("content-type")
+            .and_then(|v| v.first().map(|s| s.to_string()));
+        let ct_lower = content_type
+            .as_deref()
+            .map(|ct| ct.trim_start().to_ascii_lowercase())
+            .unwrap_or_default();
+        (content_type, ct_lower)
     }
 
     /// Append data to request body.
@@ -428,15 +466,7 @@ impl Transaction {
     pub fn process_request_body(&mut self) -> Result<()> {
         self.phase = Phase::RequestBody;
 
-        let content_type = self
-            .request
-            .headers
-            .get("content-type")
-            .and_then(|v| v.first().map(|s| s.to_string()));
-        let ct_lower = content_type
-            .as_deref()
-            .map(|ct| ct.trim_start().to_ascii_lowercase())
-            .unwrap_or_default();
+        let (content_type, ct_lower) = self.content_type();
 
         // ctl:requestBodyAccess=Off, typically set in phase 1, suppresses body
         // parsing entirely. Phase 2 rules still run; they just find no ARGS_POST
@@ -1102,7 +1132,13 @@ impl Transaction {
                 // whether that rule blocks. The links' ctl held so far, then
                 // this rule's own.
                 for ctl in held_controls.into_iter().chain(&on_match.control_ops) {
-                    self.controls.apply(CtlDirective::parse(ctl));
+                    let directive = CtlDirective::parse(ctl);
+                    // v3 sets the variable with the action, so that later
+                    // rules of the phase see it (`src/actions/ctl/`).
+                    if let CtlDirective::RequestBodyProcessor(processor) = &directive {
+                        self.request.body_processor.clone_from(processor);
+                    }
+                    self.controls.apply(directive);
                 }
 
                 // Handle flow control

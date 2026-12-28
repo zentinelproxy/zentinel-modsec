@@ -88,7 +88,8 @@ use zentinel_modsec::ModSecurity;
 /// `MULTIPART_*` flags (920120 sixteen, 920121 one).
 /// 5063: `SecUnicodeMapFile` loads `unicode.mapping` for code page 20127, as
 /// `modsecurity.conf-recommended` does (941100 tests 8 and 9, 942100 test 17).
-const MIN_PASSING: u32 = 5063;
+/// 5064: `REQBODY_PROCESSOR` is set before phase 1 runs, as in v3 (#200).
+const MIN_PASSING: u32 = 5064;
 
 /// Corpus stages that cannot be driven from here: an `encoded_request` payload,
 /// or an expectation that is not about rule IDs (`status`, `match_regex`).

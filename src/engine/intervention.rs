@@ -189,98 +189,6 @@ impl Default for InterventionBuilder {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn log_lines_are_written_as_v3_writes_them() {
-        let m = super::RuleMessage {
-            rule_id: Some("932300".into()),
-            rev: None,
-            msg: Some("say \"hi\"\u{1}".into()),
-            data: Some("\r\nMAIL\u{1}\\\"\u{e9}".into()),
-            severity: Some(2),
-            ver: Some("OWASP_CRS/4.30.0".into()),
-            maturity: None,
-            accuracy: None,
-            tags: vec!["a\"b".into()],
-            no_audit_log: false,
-        };
-        assert_eq!(
-            m.log_line(),
-            r#"[id "932300"] [rev ""] [msg "say "hi"\x01"] [data "\x0d\x0aMAIL\x01\x5c\x22\xc3\xa9"] [severity "2"] [ver "OWASP_CRS/4.30.0"] [maturity "0"] [accuracy "0"] [tag "a\x22b"]"#
-        );
-    }
-
-    /// `data` is cut at 200 bytes before it is escaped, as v3's `limitTo`
-    #[test]
-    fn data_is_cut_at_200_bytes() {
-        let m = super::RuleMessage {
-            rule_id: Some("1".into()),
-            rev: None,
-            msg: None,
-            data: Some("a".repeat(250)),
-            severity: None,
-            ver: None,
-            maturity: None,
-            accuracy: None,
-            tags: Vec::new(),
-            no_audit_log: false,
-        };
-        assert!(m.log_line().contains(&format!(
-            "[data \"{} (50 characters omitted)\"]",
-            "a".repeat(200)
-        )));
-    }
-
-    #[test]
-    fn test_deny_intervention() {
-        let intervention =
-            Intervention::deny(403, Phase::RequestHeaders, Some("12345".to_string()));
-        assert_eq!(intervention.status, 403);
-        assert_eq!(intervention.rule_ids, vec!["12345".to_string()]);
-        assert!(!intervention.drop_connection);
-    }
-
-    #[test]
-    fn test_redirect_intervention() {
-        let intervention = Intervention::redirect(
-            "https://example.com/blocked".to_string(),
-            Phase::RequestHeaders,
-            Some("12345".to_string()),
-        );
-        assert_eq!(intervention.status, 302);
-        assert_eq!(
-            intervention.url,
-            Some("https://example.com/blocked".to_string())
-        );
-    }
-
-    #[test]
-    fn test_builder() {
-        let intervention = InterventionBuilder::new()
-            .status(403)
-            .phase(Phase::RequestBody)
-            .rule_id("100".to_string())
-            .log("SQL Injection detected".to_string())
-            .build();
-
-        assert_eq!(intervention.status, 403);
-        assert_eq!(intervention.phase, Phase::RequestBody);
-        assert_eq!(intervention.rule_ids, vec!["100".to_string()]);
-    }
-
-    #[test]
-    fn test_format_log() {
-        let intervention =
-            Intervention::deny(403, Phase::RequestHeaders, Some("942100".to_string()));
-        let log = intervention.format_log();
-        assert!(log.contains("[status 403]"));
-        assert!(log.contains("942100"));
-    }
-}
-
 /// What a rule that matched says about it, as ModSecurity v3 records it
 /// (`RuleMessage`, `rule_message.h`): its id, `rev`, `msg` and `logdata` with
 /// their macros expanded at the match (`%{MATCHED_VAR}`, `%{TX.0}`), its
@@ -388,4 +296,96 @@ fn to_hex_if_needed(bytes: &[u8], escape_spec: bool) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn log_lines_are_written_as_v3_writes_them() {
+        let m = super::RuleMessage {
+            rule_id: Some("932300".into()),
+            rev: None,
+            msg: Some("say \"hi\"\u{1}".into()),
+            data: Some("\r\nMAIL\u{1}\\\"\u{e9}".into()),
+            severity: Some(2),
+            ver: Some("OWASP_CRS/4.30.0".into()),
+            maturity: None,
+            accuracy: None,
+            tags: vec!["a\"b".into()],
+            no_audit_log: false,
+        };
+        assert_eq!(
+            m.log_line(),
+            r#"[id "932300"] [rev ""] [msg "say "hi"\x01"] [data "\x0d\x0aMAIL\x01\x5c\x22\xc3\xa9"] [severity "2"] [ver "OWASP_CRS/4.30.0"] [maturity "0"] [accuracy "0"] [tag "a\x22b"]"#
+        );
+    }
+
+    /// `data` is cut at 200 bytes before it is escaped, as v3's `limitTo`
+    #[test]
+    fn data_is_cut_at_200_bytes() {
+        let m = super::RuleMessage {
+            rule_id: Some("1".into()),
+            rev: None,
+            msg: None,
+            data: Some("a".repeat(250)),
+            severity: None,
+            ver: None,
+            maturity: None,
+            accuracy: None,
+            tags: Vec::new(),
+            no_audit_log: false,
+        };
+        assert!(m.log_line().contains(&format!(
+            "[data \"{} (50 characters omitted)\"]",
+            "a".repeat(200)
+        )));
+    }
+
+    #[test]
+    fn test_deny_intervention() {
+        let intervention =
+            Intervention::deny(403, Phase::RequestHeaders, Some("12345".to_string()));
+        assert_eq!(intervention.status, 403);
+        assert_eq!(intervention.rule_ids, vec!["12345".to_string()]);
+        assert!(!intervention.drop_connection);
+    }
+
+    #[test]
+    fn test_redirect_intervention() {
+        let intervention = Intervention::redirect(
+            "https://example.com/blocked".to_string(),
+            Phase::RequestHeaders,
+            Some("12345".to_string()),
+        );
+        assert_eq!(intervention.status, 302);
+        assert_eq!(
+            intervention.url,
+            Some("https://example.com/blocked".to_string())
+        );
+    }
+
+    #[test]
+    fn test_builder() {
+        let intervention = InterventionBuilder::new()
+            .status(403)
+            .phase(Phase::RequestBody)
+            .rule_id("100".to_string())
+            .log("SQL Injection detected".to_string())
+            .build();
+
+        assert_eq!(intervention.status, 403);
+        assert_eq!(intervention.phase, Phase::RequestBody);
+        assert_eq!(intervention.rule_ids, vec!["100".to_string()]);
+    }
+
+    #[test]
+    fn test_format_log() {
+        let intervention =
+            Intervention::deny(403, Phase::RequestHeaders, Some("942100".to_string()));
+        let log = intervention.format_log();
+        assert!(log.contains("[status 403]"));
+        assert!(log.contains("942100"));
+    }
 }

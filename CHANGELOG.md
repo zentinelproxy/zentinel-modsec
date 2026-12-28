@@ -14,6 +14,10 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 - `\r` and `\n` at the start of an `@rx` pattern stay part of it, as in ModSecurity v3 (`src/operators/rx.cc`, #199). They were dropped, so `@rx \r\nQUIT` matched every `QUIT`. A rule with such a pattern matches fewer requests than before, and its negation more. In CRS these are 932301 and 932321 (paranoia level 3), which look for an SMTP or POP3 command after CRLF: they no longer fire on the same word after a bare LF or within a line.
 - `REQBODY_PROCESSOR` is set before phase 1 runs, as in ModSecurity v3 (#200): to `MULTIPART` or `URLENCODED` from the Content-Type (`Transaction::addRequestHeader`, `src/transaction.cc`), and to the processor `ctl:requestBodyProcessor` names as soon as the action runs. It was empty until the body was processed, so CRS 920400 never fired and `tx.max_file_size` was not enforced. With `tx.enforce_bodyproc_urlencoded` set, CRS 901350 now forces the form processor only on a request that has none, where it used to replace the multipart, JSON or XML processor too.
 
+### Fixed
+
+- `@detectSQLi` reads a byte that is not UTF-8 as that byte, as ModSecurity v3 does (`src/operators/detect_sqli.cc`). libinjection takes 0xA0 for whitespace but never saw it, so `1'%a0or%a01=1` passed. CRS 942100 (paranoia level 1) and 942101 (level 2) now fire on it. They also fire on a UTF-8 NBSP (`%c2%a0`), which they did only with a `SecUnicodeMapFile` that maps U+00A0 to a space.
+
 ## [0.20.0] - 2026-12-22
 
 CRS conformance: 5,063 of 5,184 runnable cases, unchanged. Read **Changed**

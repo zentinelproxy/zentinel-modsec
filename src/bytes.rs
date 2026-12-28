@@ -9,7 +9,7 @@
 //! Instead each byte of an invalid sequence is kept as one stand-in
 //! character, U+F700 plus the byte (U+F780..=U+F7FF, a private-use range;
 //! only bytes from 0x80 up can be part of an invalid sequence). Valid UTF-8
-//! stays as it is. The operators that judge bytes (`@rx`,
+//! stays as it is. The operators that judge bytes (`@rx`, `@detectSQLi`,
 //! `@validateUtf8Encoding`, `@validateByteRange`) read a stand-in back as the
 //! byte it stands for, so they see the request's bytes, as ModSecurity does.
 //!

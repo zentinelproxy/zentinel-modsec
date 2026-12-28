@@ -110,9 +110,11 @@ pub fn sqli_fingerprint(input: &str) -> Option<String> {
     detect_sqli(input).fingerprint
 }
 
-/// Detect SQL injection in input (`libinjection_sqli`).
+/// Detect SQL injection in input (`libinjection_sqli`). Works on the request's
+/// bytes (crate::bytes), because libinjection takes 0xA0 for whitespace.
 pub fn detect_sqli(input: &str) -> DetectionResult {
-    let mut state = State::new(input.as_bytes());
+    let input = crate::bytes::request_bytes(input);
+    let mut state = State::new(&input);
     if state.is_sqli() {
         DetectionResult::detected(state.fingerprint_str())
     } else {

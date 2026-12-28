@@ -83,3 +83,36 @@ fn detect_sqli_rule_on_user_agent() {
     }
     assert!(run("1' OR '1'='1"));
 }
+
+/// libinjection takes the byte 0xA0 (NBSP in Latin-1) for whitespace. The
+/// fingerprints are those of C libinjection v4.0.2.
+#[test]
+fn nbsp_byte_is_whitespace() {
+    let fingerprint = |transformations: &str, uri: &str| {
+        let rules = format!(
+            "SecRuleEngine On\n\
+             SecRule ARGS:a \"@detectSQLi\" \
+             \"id:100,phase:1,pass,nolog,capture,t:none{transformations}\""
+        );
+        let msc = ModSecurity::from_string(&rules).expect("rules should load");
+        let mut tx = msc.new_transaction();
+        tx.process_uri(uri, "GET", "HTTP/1.1").unwrap();
+        tx.add_request_header("Host", "example.com").unwrap();
+        tx.process_request_headers().unwrap();
+        tx.matched_rules()
+            .contains(&"100".to_string())
+            .then(|| tx.tx().values("0").concat())
+    };
+    let detected = Some("s&1".to_string());
+    // As in CRS 942100 and 942101. Without a SecUnicodeMapFile this turns a
+    // UTF-8 NBSP into the byte 0xA0.
+    let crs = ",t:utf8toUnicode,t:urlDecodeUni";
+
+    assert_eq!(fingerprint("", "/?a=1'%a0or%a01=1"), detected);
+    assert_eq!(fingerprint(crs, "/?a=1'%a0or%a01=1"), detected);
+    assert_eq!(fingerprint(crs, "/?a=1'%c2%a0or%c2%a01=1"), detected);
+
+    // Other bytes from 0x80 up, such as 0xFF and 0xC2, are part of a word.
+    assert_eq!(fingerprint("", "/?a=1'%ffor%ff1=1"), None);
+    assert_eq!(fingerprint("", "/?a=1'%c2%a0or%c2%a01=1"), None);
+}

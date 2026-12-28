@@ -206,44 +206,58 @@ impl OperatorName {
     }
 }
 
+/// Drop the blanks before a regular expression, and nothing else.
+///
+/// The lexer has already turned `\r` and `\n` in the rule into CR and LF, so
+/// dropping all leading whitespace would drop them from the pattern too:
+/// `@rx \r\nQUIT` has to stay a pattern that starts with CRLF.
+#[inline]
+fn trim_blanks_start(s: &str) -> &str {
+    s.trim_start_matches([' ', '\t'])
+}
+
 /// Parse an operator specification from a string.
 #[inline]
 pub fn parse_operator(input: &str) -> Result<OperatorSpec> {
-    let input = input.trim();
-    let bytes = input.as_bytes();
+    let input = input.trim_end();
 
     // Check for negation
-    let (negated, input) = if bytes.first() == Some(&b'!') {
-        (true, input[1..].trim_start())
-    } else {
-        (false, input)
+    let (negated, input) = match input.trim_start().strip_prefix('!') {
+        Some(rest) => (true, rest),
+        None => (false, input),
     };
 
     // Check for @ prefix
-    if let Some(rest) = input.strip_prefix('@') {
+    if let Some(rest) = input.trim_start().strip_prefix('@') {
         // Find the operator name and argument
         // Find the end of the operator name (first space or end)
         let space_pos = rest.bytes().position(|b| b.is_ascii_whitespace());
         let (name_str, argument) = match space_pos {
-            Some(pos) => (&rest[..pos], rest[pos..].trim_start().to_string()),
-            None => (rest, String::new()),
+            Some(pos) => (&rest[..pos], &rest[pos..]),
+            None => (rest, ""),
         };
 
         let name = OperatorName::from_str(name_str).ok_or_else(|| Error::UnknownOperator {
             name: name_str.to_string(),
         })?;
+        let argument = match name {
+            // Set off by a blank, the pattern starts right after it. A line
+            // break in place of the blank only separates the two.
+            OperatorName::Rx if argument.starts_with([' ', '\t']) => trim_blanks_start(argument),
+            _ => argument.trim_start(),
+        };
 
         Ok(OperatorSpec {
             negated,
             name,
-            argument,
+            argument: argument.to_string(),
         })
     } else {
         // Default to @rx (regex) operator
         Ok(OperatorSpec {
             negated,
             name: OperatorName::Rx,
-            argument: input.to_string(),
+            argument: trim_blanks_start(input).to_string(),
         })
     }
 }
@@ -272,6 +286,42 @@ mod tests {
         let op = parse_operator("!@rx ^admin").unwrap();
         assert_eq!(op.name, OperatorName::Rx);
         assert!(op.negated);
+    }
+
+    /// CR and LF at the start of a pattern belong to it (#199). The blanks
+    /// before it, and the whitespace before `!` and `@`, do not.
+    #[test]
+    fn leading_crlf_of_a_pattern_is_kept() {
+        for (input, negated, argument) in [
+            ("@rx \r\nQUIT", false, "\r\nQUIT"),
+            ("@rx  \t\nQUIT", false, "\nQUIT"),
+            ("!@rx \r\nQUIT", true, "\r\nQUIT"),
+            ("! @rx \r\nQUIT", true, "\r\nQUIT"),
+            ("\r\nQUIT", false, "\r\nQUIT"),
+            ("!\r\nQUIT", true, "\r\nQUIT"),
+            // Unchanged
+            ("  ^admin ", false, "^admin"),
+            ("! ^admin", true, "^admin"),
+            ("\n  @rx ^admin", false, "^admin"),
+            ("\n !\n @rx ^admin", true, "^admin"),
+            ("@rx\n  ^admin", false, "^admin"),
+            ("@rx", false, ""),
+            ("", false, ""),
+        ] {
+            let op = parse_operator(input).unwrap();
+            assert_eq!(op.name, OperatorName::Rx, "{input:?}");
+            assert_eq!(op.negated, negated, "{input:?}");
+            assert_eq!(op.argument, argument, "{input:?}");
+        }
+    }
+
+    /// The other operators take no pattern, and lose all leading whitespace
+    /// as before.
+    #[test]
+    fn other_operators_lose_leading_whitespace() {
+        for (input, argument) in [("@eq \r\n5", "5"), ("@pm \n a b", "a b")] {
+            assert_eq!(parse_operator(input).unwrap().argument, argument);
+        }
     }
 
     #[test]

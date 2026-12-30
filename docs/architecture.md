@@ -27,8 +27,10 @@ purpose, `v3-compatibility.md` says so.
 
 Load once, evaluate many times: everything expensive (parsing, operator
 construction, regex validation, transformation lookup) happens before the
-first request. A `Transaction` holds only per-request state and borrows the
-compiled rules through an `Arc`.
+first request, except that `@rx` patterns are compiled at first use unless the
+caller has them compiled first (`CompiledRuleset::compile_patterns`). A
+`Transaction` holds only per-request state and borrows the compiled rules
+through an `Arc`.
 
 ## Load
 
@@ -54,10 +56,13 @@ become `CompiledRule`s grouped by phase, in declaration order:
 - A chain is a run of rules: each link points at the next (`chain_next`) and
   inherits the starter's phase.
 - `SecMarker` positions are recorded in every phase for `skipAfter`.
-- Operators are constructed once. `@rx` validates its pattern at load and
-  builds the automaton on first use; an invalid pattern turns the rule into one
-  that never matches, with a warning, and drops a `!` so it cannot match
-  everything.
+- Operators are constructed once. `@rx` validates its pattern at load; an
+  invalid pattern turns the rule into one that never matches, with a warning,
+  and drops a `!` so it cannot match everything. The automaton is built when
+  the first value reaches the rule, or for all rules before the first request
+  if the caller runs `CompiledRuleset::compile_patterns`, which returns the
+  rules whose pattern cannot be built. A pattern with a macro is compiled when
+  a request expands it.
 - Things the engine cannot honor are reported once per ruleset, with counts:
   unsupported `ctl:` values, `setvar` into collections other than TX (removed
   from the rule), numeric-operator arguments using macros it cannot resolve

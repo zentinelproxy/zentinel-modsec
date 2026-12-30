@@ -227,6 +227,16 @@ pub struct CompiledRuleset {
     components: Vec<String>,
 }
 
+/// A rule whose `@rx` pattern cannot be built, so that it can never match.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct UnbuildablePattern {
+    /// The rule's ID; for a chain's link, that of the chain.
+    pub rule_id: Option<String>,
+    /// The pattern and why it cannot be built.
+    pub error: Error,
+}
+
 /// Rule engine operating mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum RuleEngineMode {
@@ -551,6 +561,42 @@ impl CompiledRuleset {
             .collect();
 
         Ok(ruleset)
+    }
+
+    /// Compile every `@rx` pattern now, so that no request has to.
+    ///
+    /// Loading only checks a pattern's syntax and leaves the compilation to
+    /// the first value that reaches the rule, which makes the first requests
+    /// slow. Call this before the ruleset is put into use to avoid that.
+    ///
+    /// Returns the rules whose pattern cannot be built, because it is too
+    /// large, say. They stay in the ruleset and never match. A pattern
+    /// returned here is not logged at its first use as well.
+    ///
+    /// A pattern with a macro (`%{...}`) is left out: it is only known, and
+    /// compiled, when a request expands it.
+    pub fn compile_patterns(&self) -> Vec<UnbuildablePattern> {
+        let mut unbuildable = Vec::new();
+        for phase in Phase::ALL {
+            let mut chain_id = None;
+            let mut link = None;
+            for (index, rule) in self.rules_for_phase(phase).iter().enumerate() {
+                if link != Some(index) {
+                    chain_id = rule.id.as_ref();
+                }
+                link = rule.chain_next;
+                if rule.operand_has_macro {
+                    continue;
+                }
+                if let Err(error) = rule.operator.compile() {
+                    unbuildable.push(UnbuildablePattern {
+                        rule_id: chain_id.cloned(),
+                        error,
+                    });
+                }
+            }
+        }
+        unbuildable
     }
 
     /// Get rules for a phase.

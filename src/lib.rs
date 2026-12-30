@@ -57,7 +57,7 @@ pub mod transformations;
 pub mod variables;
 
 // Re-export main types at crate root
-pub use engine::ruleset::{CompiledRuleset, Rules};
+pub use engine::ruleset::{CompiledRuleset, Rules, UnbuildablePattern};
 pub use engine::{Intervention, ModSecurity, Transaction};
 pub use error::{Error, Result};
 

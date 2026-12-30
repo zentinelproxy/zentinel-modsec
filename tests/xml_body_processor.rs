@@ -351,6 +351,104 @@ fn a_malformed_attribute_sets_reqbody_error() {
     }
 }
 
+/// Whether an element, an empty element and an attribute of this name each
+/// set `REQBODY_ERROR`.
+fn name_errors(prolog: &str, name: &[u8]) -> [bool; 3] {
+    [
+        [&b"<r><"[..], name, b">t</", name, b"></r>"].concat(),
+        [&b"<r><"[..], name, b"/></r>"].concat(),
+        [&b"<r "[..], name, b"='t'/>"].concat(),
+    ]
+    .map(|body| {
+        let body = [prolog.as_bytes(), &body].concat();
+        run(BODY_ERROR_RULE, "application/xml", &body)
+    })
+}
+
+#[test]
+fn an_invalid_name_sets_reqbody_error() {
+    // Not a Name (XML 1.0, section 2.3), so libxml2 rejects the document.
+    for name in [
+        "a.@b",
+        "@b",
+        "a@b",
+        "-a",
+        ".a",
+        "1a",
+        "a+b",
+        "a$b",
+        "a(b",
+        "a,b",
+        "a;b",
+        "a&b",
+        "a#b",
+        "a[b",
+        "a|b",
+        "a\\b",
+        "a\u{1}b",
+        "a\u{a0}b",
+        "\u{b7}a",
+        "\u{300}a",
+        "a\u{d7}b",
+        "\u{37e}",
+        "\u{3000}a",
+        "\u{e000}",
+        "\u{fffe}",
+    ] {
+        assert_eq!(name_errors("", name.as_bytes()), [true; 3], "{name:?}");
+    }
+    assert_eq!(name_errors("", b"a\xff"), [true; 3], "not UTF-8");
+}
+
+#[test]
+fn a_valid_name_does_not_set_reqbody_error() {
+    // libxml2 only warns about a prefix that is not bound or a second colon.
+    for name in [
+        "a",
+        "a.b",
+        "a-b",
+        "a_b",
+        "_a",
+        "a1",
+        "p:a",
+        "p:q:a",
+        ":a",
+        "a:",
+        "p:1a",
+        "\u{e9}",
+        "a\u{e9}",
+        "\u{65e5}\u{672c}",
+        "a\u{b7}b",
+        "a\u{300}b",
+        "a\u{203f}b",
+        "\u{10000}",
+        "xmlns:a",
+    ] {
+        assert_eq!(name_errors("", name.as_bytes()), [false; 3], "{name:?}");
+    }
+}
+
+#[test]
+fn a_name_in_a_declared_encoding_does_not_set_reqbody_error() {
+    for (encoding, name) in [
+        ("ISO-8859-1", &b"a\xe9"[..]),
+        // The second byte of a character can be an ASCII one.
+        ("Shift_JIS", b"\x83\x40"),
+        ("ISO-2022-JP", b"\x1b$BF|\x1b(B"),
+    ] {
+        let prolog = format!("<?xml version=\"1.0\" encoding=\"{encoding}\"?>");
+        assert_eq!(name_errors(&prolog, name), [false; 3], "{encoding}");
+        assert_eq!(name_errors(&prolog, b"a@b"), [true; 3], "{encoding}");
+    }
+}
+
+#[test]
+fn content_after_an_invalid_name_is_still_read() {
+    let rule = "SecRuleEngine On\nSecRule XML:/* \"@streq tea\" \"id:1,phase:2,deny\"";
+    let body = b"<o><a@b/><note>tea</note></o>";
+    assert!(run(rule, "application/xml", body));
+}
+
 #[test]
 fn truncated_markup_sets_reqbody_error() {
     assert!(run(BODY_ERROR_RULE, "application/xml", b"<a><b>text"));

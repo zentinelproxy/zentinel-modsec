@@ -64,6 +64,24 @@ fn xml_attributes_selector_does_not_see_element_text() {
 }
 
 #[test]
+fn an_element_is_no_attribute_whatever_its_name() {
+    // Such a name is a body error, which a rule set can ignore.
+    let read = |target: &str, body: &[u8]| {
+        let rule =
+            format!("SecRuleEngine On\nSecRule {target} \"@streq tea\" \"id:1,phase:2,deny\"");
+        blocks(&rule, body)
+    };
+    for body in [&b"<o><q.@a>tea</q.@a></o>"[..], b"<o><@a>tea</@a></o>"] {
+        assert!(read("XML:/*", body));
+        assert!(!read("XML://@*", body));
+    }
+    // An attribute of the same path is kept apart from the element.
+    let body = b"<o><q a='tea'/><q.@a>milk</q.@a></o>";
+    assert!(read("XML://@*", body));
+    assert!(!read("XML:/*", body));
+}
+
+#[test]
 fn a_bare_xml_target_sees_both() {
     for body in [
         format!("<o><q>{SQLI}</q></o>"),

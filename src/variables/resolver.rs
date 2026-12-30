@@ -609,11 +609,11 @@ impl<'a> VariableResolver<'a> {
     /// Visit an `XML:` target against the flattened XML body.
     ///
     /// The XML body processor flattens element text to `xml.<path>` and
-    /// attributes to `xml.<path>.@<name>` in its own collection. `XML:/*` and
+    /// attributes to `@xml.<path>.@<name>` in its own collection. `XML:/*` and
     /// `XML://@*` are exactly those two sets, so they are answered from the
     /// flattening rather than by evaluating XPath.
     ///
-    /// Values are reported under their XPath-style name -- `xml.order.item.@id`
+    /// Values are reported under their XPath-style name -- `@xml.order.item.@id`
     /// is reported as `XML:/order/item/@id` -- so `%{MATCHED_VAR_NAME}` in a
     /// rule's `logdata` names the node the way the rule addressed it.
     fn visit_xml<'s>(
@@ -631,12 +631,14 @@ impl<'a> VariableResolver<'a> {
 
         let request: &'a RequestData = self.request;
         for (name, value) in request.xml.iter() {
-            let Some(path) = name.strip_prefix("xml.") else {
+            // Told apart by the prefix alone: a malformed name can hold `.@`.
+            let (path, is_attribute) = match name.strip_prefix('@') {
+                Some(attribute) => (attribute, true),
+                None => (name, false),
+            };
+            let Some(path) = path.strip_prefix("xml.") else {
                 continue;
             };
-            // An XML element name cannot begin with `@`, so `.@` only ever
-            // marks the attribute segment this processor appends.
-            let is_attribute = path.contains(".@");
             let wanted = match target {
                 XmlTarget::Elements => !is_attribute,
                 XmlTarget::Attributes => is_attribute,

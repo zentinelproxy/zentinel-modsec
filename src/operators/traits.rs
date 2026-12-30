@@ -1,5 +1,7 @@
 //! Operator trait definition.
 
+use crate::error::Result;
+
 /// Result of operator execution.
 #[derive(Debug, Clone, Default)]
 pub struct OperatorResult {
@@ -49,6 +51,13 @@ pub trait Operator: Send + Sync {
     /// discarded, so operators can omit its match text and capture groups.
     fn execute_for_rule(&self, value: &str, _negated: bool) -> OperatorResult {
         self.execute(value)
+    }
+
+    /// Do now what the operator otherwise does at the first value it runs on:
+    /// `@rx` compiles its pattern. The error is the one that keeps the
+    /// operator from ever matching.
+    fn compile(&self) -> Result<()> {
+        Ok(())
     }
 
     /// Lower bounds on match length for three ASCII alphabets. The first allows

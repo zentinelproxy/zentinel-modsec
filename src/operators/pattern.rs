@@ -36,10 +36,10 @@ use regex_syntax::hir::{Hir, Look, LookSet};
 /// and the rule would silently never match — a dead rule that looks alive.
 pub struct RxOperator {
     pattern_str: String,
-    /// `None` once compilation has been attempted and failed, so a pattern
+    /// The error once compilation has been attempted and failed, so a pattern
     /// that passes syntax validation but cannot be built (an oversized
     /// program, say) is reported once rather than retried per request.
-    compiled: OnceCell<Option<LineRegex>>,
+    compiled: OnceCell<std::result::Result<LineRegex, regex::Error>>,
     /// The mode [`parse`] chose for the pattern.
     syntax: Syntax,
     /// What the pattern's `^` and `$` need, from the same parse.
@@ -85,24 +85,22 @@ impl RxOperator {
     /// Returns `None` if compilation failed. Syntax was already validated in
     /// [`RxOperator::new`], so reaching this is rare — a program too large to
     /// build, for instance. It is reported once, because a rule that cannot
-    /// match must not do so silently.
+    /// match must not do so silently: here, or by [`Operator::compile`] to its
+    /// caller if that ran first.
     #[inline]
     fn get_regex(&self) -> Option<&LineRegex> {
         self.compiled
-            .get_or_init(
-                || match compile(&self.pattern_str, self.syntax, self.anchors) {
-                    Ok(regex) => Some(regex),
-                    Err(e) => {
-                        tracing::error!(
-                            pattern = %self.pattern_str,
-                            error = %e,
-                            "regex could not be compiled at first use; this rule can never match"
-                        );
-                        None
-                    }
-                },
-            )
+            .get_or_init(|| {
+                compile(&self.pattern_str, self.syntax, self.anchors).inspect_err(|e| {
+                    tracing::error!(
+                        pattern = %self.pattern_str,
+                        error = %e,
+                        "regex could not be compiled at first use; this rule can never match"
+                    );
+                })
+            })
             .as_ref()
+            .ok()
     }
 }
 
@@ -216,6 +214,17 @@ fn byte_escapes(pattern: &str) -> std::borrow::Cow<'_, str> {
 }
 
 impl Operator for RxOperator {
+    fn compile(&self) -> Result<()> {
+        self.compiled
+            .get_or_init(|| compile(&self.pattern_str, self.syntax, self.anchors))
+            .as_ref()
+            .map(drop)
+            .map_err(|e| Error::RegexCompile {
+                pattern: self.pattern_str.clone(),
+                source: e.clone(),
+            })
+    }
+
     fn minimum_match_widths(&self) -> Option<(usize, usize, usize)> {
         Some(self.requirements.widths())
     }

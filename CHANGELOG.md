@@ -9,6 +9,10 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 ## [Unreleased]
 
+### Added
+
+- `CompiledRuleset::compile_patterns` compiles every `@rx` pattern before the first request (#209). Loading only checks a pattern's syntax and leaves the compilation to the first value that reaches the rule, so the first requests on a new CRS rule set took far longer than later ones. The method returns the rules whose pattern cannot be built, which showed only once a value reached them; such a pattern is then not logged as well. Loading is as fast as before for callers that do not use it, and patterns with a macro are still compiled when a request expands them.
+
 ### Changed
 
 - `\r` and `\n` at the start of an `@rx` pattern stay part of it, as in ModSecurity v3 (`src/operators/rx.cc`, #199). They were dropped, so `@rx \r\nQUIT` matched every `QUIT`. A rule with such a pattern matches fewer requests than before, and its negation more. In CRS these are 932301 and 932321 (paranoia level 3), which look for an SMTP or POP3 command after CRLF: they no longer fire on the same word after a bare LF or within a line.

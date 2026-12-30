@@ -28,7 +28,7 @@ pub struct RequestData {
     /// Cookies.
     pub cookies: HashMapCollection,
     /// The XML body flattened for `XML:` targets: element text as
-    /// `xml.<path>`, attributes as `xml.<path>.@<name>`. Empty with
+    /// `xml.<path>`, attributes as `@xml.<path>.@<name>`. Empty with
     /// `SecParseXmlIntoArgs OnlyArgs`, as v3 then builds no document.
     pub xml: HashMapCollection,
     /// Multipart part headers (key = part name, value = full header line),
@@ -314,13 +314,13 @@ impl RequestData {
     ///
     /// ModSecurity exposes XML through an XPath-selected `XML:` variable. That
     /// needs an XPath engine, which this does not have, so each text node and
-    /// attribute is kept in `xml`, named by its element path, prefixed `xml.`,
-    /// and `XML:/*` and `XML://@*` are answered from it:
+    /// attribute is kept in `xml`, named by its element path, prefixed `xml.`
+    /// (`@xml.` for an attribute), and `XML:/*` and `XML://@*` are answered from it:
     ///
     /// ```text
     /// <order><item id="7">widget</item></order>
     ///   -> xml.order.item      = widget
-    ///      xml.order.item.@id  = 7
+    ///      @xml.order.item.@id = 7
     /// ```
     ///
     /// `mode` is `SecParseXmlIntoArgs`. With `On` or `OnlyArgs`, each leaf
@@ -367,6 +367,9 @@ impl RequestData {
         let mut text: Vec<String> = Vec::new();
         let (mut xml_count, mut args_count) = (0usize, 0usize);
         let mut unresolved_entity: Option<String> = None;
+        let mut invalid_name = false;
+        // Whether the document declares an encoding other than UTF-8.
+        let mut other_encoding = false;
         let mut buf = Vec::new();
 
         macro_rules! cap {
@@ -399,6 +402,7 @@ impl RequestData {
                         self.body_error = Some(msg.clone());
                         return Err(msg);
                     }
+                    invalid_name |= !is_xml_name(e.name().as_ref(), other_encoding);
                     path.push(decode_name(e.name().as_ref()));
                     local_path.push(decode_name(e.local_name().as_ref()));
                     if let Some(parent) = has_child.last_mut() {
@@ -417,6 +421,7 @@ impl RequestData {
                             Err(error) => parse_error!(error),
                         };
                         let attr_name = decode_name(attr.key.as_ref());
+                        invalid_name |= !is_xml_name(attr.key.as_ref(), other_encoding);
                         // A namespace declaration (`xmlns`, `xmlns:p`) is
                         // document structure, not data (Namespaces in XML
                         // 1.0, section 3). Flattening it put `xmlns` into
@@ -434,7 +439,7 @@ impl RequestData {
                             .map(|v| v.into_owned())
                             .unwrap_or_default();
                         if into_xml {
-                            let name = format!("xml.{}.@{}", path.join("."), attr_name);
+                            let name = format!("@xml.{}.@{}", path.join("."), attr_name);
                             cap!(xml, xml_count, name, value);
                         }
                     }
@@ -486,6 +491,12 @@ impl RequestData {
                         }
                     }
                 }
+                Ok(Event::Decl(e)) => {
+                    other_encoding = matches!(e.encoding(), Some(Ok(encoding))
+                        if ![&b"UTF-8"[..], b"US-ASCII"]
+                            .iter()
+                            .any(|utf8| encoding.eq_ignore_ascii_case(utf8)));
+                }
                 Ok(Event::Eof) => break,
                 Ok(_) => {}
                 Err(e) => parse_error!(e),
@@ -505,6 +516,12 @@ impl RequestData {
             );
             self.body_error = Some(msg.clone());
             return Err(msg);
+        }
+
+        // Reported at the end, so that the rest of the document is inspected
+        // even by rules that go on after a body error.
+        if invalid_name {
+            parse_error!("invalid element or attribute name");
         }
 
         if let Some(name) = unresolved_entity {
@@ -564,9 +581,33 @@ fn resolve_entity(name: &str) -> Option<String> {
     char::from_u32(code).map(|c| c.to_string())
 }
 
-/// Element and attribute names are ASCII in practice; a malformed name is kept
-/// (its bytes that are not UTF-8 as themselves, crate::bytes) rather than
-/// rejecting a document over it when the payload is elsewhere.
+/// Whether an element or attribute name is a `Name` (XML 1.0, section 2.3),
+/// as libxml2 requires of a well-formed document. A second colon or a prefix
+/// that is not bound only makes it warn.
+///
+/// Names are not converted from another encoding the document declares, so
+/// there only a name in plain ASCII is judged. An escape character switches
+/// character sets in encodings such as ISO-2022-JP.
+fn is_xml_name(raw: &[u8], other_encoding: bool) -> bool {
+    if other_encoding && raw.iter().any(|b| !b.is_ascii() || *b == 0x1b) {
+        return true;
+    }
+    let start = |c: char| {
+        matches!(c, ':' | '_' | 'A'..='Z' | 'a'..='z'
+            | '\u{c0}'..='\u{d6}' | '\u{d8}'..='\u{f6}' | '\u{f8}'..='\u{2ff}'
+            | '\u{370}'..='\u{37d}' | '\u{37f}'..='\u{1fff}' | '\u{200c}'..='\u{200d}'
+            | '\u{2070}'..='\u{218f}' | '\u{2c00}'..='\u{2fef}' | '\u{3001}'..='\u{d7ff}'
+            | '\u{f900}'..='\u{fdcf}' | '\u{fdf0}'..='\u{fffd}' | '\u{10000}'..='\u{effff}')
+    };
+    let part = |c: char| {
+        start(c)
+            || matches!(c, '-' | '.' | '0'..='9' | '\u{b7}'
+                | '\u{300}'..='\u{36f}' | '\u{203f}'..='\u{2040}')
+    };
+    std::str::from_utf8(raw).is_ok_and(|name| name.starts_with(start) && name.chars().all(part))
+}
+
+/// A name as text, its bytes that are not UTF-8 as themselves (crate::bytes).
 fn decode_name(raw: &[u8]) -> String {
     crate::bytes::text(raw)
 }

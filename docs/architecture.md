@@ -57,7 +57,8 @@ become `CompiledRule`s grouped by phase, in declaration order:
 - Operators are constructed once. `@rx` validates its pattern at load and
   builds the automaton on first use; an invalid pattern turns the rule into one
   that never matches, with a warning, and drops a `!` so it cannot match
-  everything.
+  everything. Rules with the same pattern share one automaton for as long as
+  any of them exists, whichever ruleset they are in.
 - Things the engine cannot honor are reported once per ruleset, with counts:
   unsupported `ctl:` values, `setvar` into collections other than TX (removed
   from the rule), numeric-operator arguments using macros it cannot resolve

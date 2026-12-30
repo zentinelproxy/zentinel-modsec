@@ -9,6 +9,8 @@ use crate::line_regex::{LineAnchors, LineRegex, Syntax};
 use aho_corasick::AhoCorasick;
 use once_cell::sync::OnceCell;
 use regex_syntax::hir::{Hir, Look, LookSet};
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, Once, PoisonError, Weak};
 
 /// Regex operator (@rx) with lazy compilation.
 ///
@@ -35,11 +37,9 @@ use regex_syntax::hir::{Hir, Look, LookSet};
 /// were discovered at match time there would be nothing useful to do about it,
 /// and the rule would silently never match — a dead rule that looks alive.
 pub struct RxOperator {
-    pattern_str: String,
-    /// `None` once compilation has been attempted and failed, so a pattern
-    /// that passes syntax validation but cannot be built (an oversized
-    /// program, say) is reported once rather than retried per request.
-    compiled: OnceCell<Option<LineRegex>>,
+    regex: Arc<SharedRegex>,
+    /// Whether this rule has reported that its pattern cannot be built.
+    reported: Once,
     /// The mode [`parse`] chose for the pattern.
     syntax: Syntax,
     /// What the pattern's `^` and `$` need, from the same parse.
@@ -72,8 +72,8 @@ impl RxOperator {
         })?;
 
         Ok(Self {
-            pattern_str: pattern.to_string(),
-            compiled: OnceCell::new(),
+            regex: SharedRegex::of(pattern),
+            reported: Once::new(),
             syntax,
             anchors: LineAnchors::of(&hir),
             requirements: MatchRequirements::of(&hir),
@@ -84,25 +84,73 @@ impl RxOperator {
     ///
     /// Returns `None` if compilation failed. Syntax was already validated in
     /// [`RxOperator::new`], so reaching this is rare — a program too large to
-    /// build, for instance. It is reported once, because a rule that cannot
-    /// match must not do so silently.
+    /// build, for instance. Each rule reports it once, because a rule that
+    /// cannot match must not do so silently.
     #[inline]
     fn get_regex(&self) -> Option<&LineRegex> {
-        self.compiled
-            .get_or_init(
-                || match compile(&self.pattern_str, self.syntax, self.anchors) {
-                    Ok(regex) => Some(regex),
-                    Err(e) => {
-                        tracing::error!(
-                            pattern = %self.pattern_str,
-                            error = %e,
-                            "regex could not be compiled at first use; this rule can never match"
-                        );
-                        None
-                    }
-                },
-            )
-            .as_ref()
+        let SharedRegex { pattern, compiled } = &*self.regex;
+        match compiled.get_or_init(|| compile(pattern, self.syntax, self.anchors)) {
+            Ok(regex) => Some(regex),
+            Err(e) => {
+                self.reported.call_once(|| {
+                    tracing::error!(
+                        pattern = %pattern,
+                        error = %e,
+                        "regex could not be compiled at first use; this rule can never match"
+                    );
+                });
+                None
+            }
+        }
+    }
+}
+
+/// The regex of all rules with the same pattern, in any rule set. The text is
+/// the whole key, as [`parse`] derives the mode and the anchors from it.
+struct SharedRegex {
+    pattern: Arc<str>,
+    /// Set at first use. An error stays, so a pattern that passes syntax
+    /// validation but cannot be built (an oversized program, say) is not
+    /// retried per request.
+    compiled: OnceCell<std::result::Result<LineRegex, regex::Error>>,
+}
+
+/// The patterns in use. Entries go with the last rule that has the pattern: a
+/// process can keep loading changed rules, and an operand with a macro is
+/// compiled per request, from text a client may choose.
+static SHARED: LazyLock<Mutex<HashMap<Arc<str>, Weak<SharedRegex>>>> =
+    LazyLock::new(Default::default);
+
+impl SharedRegex {
+    fn map() -> MutexGuard<'static, HashMap<Arc<str>, Weak<Self>>> {
+        SHARED.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn of(pattern: &str) -> Arc<Self> {
+        let mut map = Self::map();
+        if let Some(shared) = map.get(pattern).and_then(Weak::upgrade) {
+            return shared;
+        }
+        let pattern: Arc<str> = pattern.into();
+        let shared = Arc::new(Self {
+            pattern: pattern.clone(),
+            compiled: OnceCell::new(),
+        });
+        map.insert(pattern, Arc::downgrade(&shared));
+        shared
+    }
+}
+
+impl Drop for SharedRegex {
+    fn drop(&mut self) {
+        let mut map = Self::map();
+        // A rule loaded since the last one went has replaced the entry
+        if map
+            .get(&self.pattern)
+            .is_some_and(|entry| std::ptr::eq(entry.as_ptr(), self))
+        {
+            map.remove(&self.pattern);
+        }
     }
 }
 
@@ -437,6 +485,58 @@ mod tests {
         let result = op.execute("user=john");
         assert!(result.matched);
         assert_eq!(result.captures, vec!["john"]);
+    }
+
+    #[test]
+    fn rules_with_the_same_pattern_share_one_regex() {
+        let start = std::sync::Barrier::new(8);
+        let load = || {
+            let op = RxOperator::new(r"^shared_(\d+)$").unwrap();
+            start.wait();
+            assert_eq!(op.execute("shared_42").captures, ["42"]);
+            op
+        };
+        let operators: Vec<_> = std::thread::scope(|scope| {
+            let threads: Vec<_> = (0..8).map(|_| scope.spawn(load)).collect();
+            threads.into_iter().map(|t| t.join().unwrap()).collect()
+        });
+        let regex = operators[0].get_regex().unwrap();
+        for op in &operators {
+            assert!(std::ptr::eq(op.get_regex().unwrap(), regex));
+        }
+    }
+
+    #[test]
+    fn a_regex_goes_with_the_last_rule_that_has_it() {
+        let known = || SharedRegex::map().contains_key("^short_lived$");
+        let first = RxOperator::new("^short_lived$").unwrap();
+        let regex = Arc::downgrade(&first.regex);
+        let second = RxOperator::new("^short_lived$").unwrap();
+        drop(first);
+        assert!(known() && regex.upgrade().is_some());
+        drop(second);
+        assert!(!known() && regex.upgrade().is_none());
+    }
+
+    #[test]
+    fn each_rule_reports_a_pattern_that_cannot_be_built_once() {
+        use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
+        struct Errors(Arc<Mutex<usize>>);
+        impl<S: tracing::Subscriber> Layer<S> for Errors {
+            fn on_event(&self, _: &tracing::Event<'_>, _: Context<'_, S>) {
+                *self.0.lock().unwrap() += 1;
+            }
+        }
+        let errors = Arc::new(Mutex::new(0));
+        let subscriber = tracing_subscriber::registry().with(Errors(errors.clone()));
+        tracing::subscriber::with_default(subscriber, || {
+            // Valid, but larger than the `regex` crate builds
+            let rules = [(); 2].map(|()| RxOperator::new(r"\w{0,100000}").unwrap());
+            for op in rules.iter().chain(&rules) {
+                assert!(!op.execute("value").matched);
+            }
+        });
+        assert_eq!(*errors.lock().unwrap(), 2);
     }
 
     #[test]

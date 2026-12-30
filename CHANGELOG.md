@@ -14,6 +14,10 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 - `\r` and `\n` at the start of an `@rx` pattern stay part of it, as in ModSecurity v3 (`src/operators/rx.cc`, #199). They were dropped, so `@rx \r\nQUIT` matched every `QUIT`. A rule with such a pattern matches fewer requests than before, and its negation more. In CRS these are 932301 and 932321 (paranoia level 3), which look for an SMTP or POP3 command after CRLF: they no longer fire on the same word after a bare LF or within a line.
 - `REQBODY_PROCESSOR` is set before phase 1 runs, as in ModSecurity v3 (#200): to `MULTIPART` or `URLENCODED` from the Content-Type (`Transaction::addRequestHeader`, `src/transaction.cc`), and to the processor `ctl:requestBodyProcessor` names as soon as the action runs. It was empty until the body was processed, so CRS 920400 never fired and `tx.max_file_size` was not enforced. With `tx.enforce_bodyproc_urlencoded` set, CRS 901350 now forces the form processor only on a request that has none, where it used to replace the multipart, JSON or XML processor too.
 
+### Fixed
+
+- Excluding `XML:/*` or `XML://@*` takes that target out of the rule, as in ModSecurity v3 (`RuleWithOperator::getFinalVars`, `src/rule_with_operator.cc`, #212): in the rule's target list, by `SecRuleUpdateTargetById`, `ByTag` or `ByMsg`, and by `ctl:ruleRemoveTargetById` or `ByTag`. The exclusion was only compared with the names of the values, which are paths such as `XML:/order/item`, so it had no effect. CRS has no such exclusion, and its count is unchanged.
+
 ## [0.20.0] - 2026-12-22
 
 CRS conformance: 5,063 of 5,184 runnable cases, unchanged. Read **Changed**

@@ -617,6 +617,11 @@ fn target_matches_resolved(var: &VariableSpec, target: &VariableSpec, resolved_n
         // `ctl:...=ID;ARGS` excludes the whole collection from this rule.
         None => true,
         Some(Selection::Key(wanted)) => {
+            // The target as the rule writes it, such as `XML://@*`, whose
+            // values are named by their path.
+            if matches!(&var.selection, Some(Selection::Key(key)) if key == wanted) {
+                return true;
+            }
             // The resolver names collection members `COLLECTION:key`. A bare
             // name means a scalar variable, which a keyed target cannot select.
             let Some((_, key)) = resolved_name.split_once(':') else {

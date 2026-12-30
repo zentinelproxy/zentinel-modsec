@@ -91,6 +91,18 @@ impl TargetExclusion {
         }
     }
 
+    /// Whether it is written as `spec` is, which leaves the whole target out,
+    /// as in ModSecurity v3 (`Variables::contains`, `src/variables/variable.h`).
+    /// The values of `XML://@*` are named by their path, not by the selector.
+    pub(crate) fn names_target(&self, spec: &VariableSpec) -> bool {
+        match (&self.member, &spec.selection) {
+            (Some(ExcludedMember::Key(_)), Some(Selection::Key(key))) => {
+                self.matches(spec.name.seclang_name(), Some(key))
+            }
+            _ => false,
+        }
+    }
+
     /// The expression that selects the members it leaves out, for an
     /// exclusion written `COLLECTION:/regex/`.
     pub fn key_regex(&self) -> Option<&KeyRegex> {

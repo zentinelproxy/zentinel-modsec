@@ -186,3 +186,96 @@ fn xml_target_selection_is_classified() {
         None
     );
 }
+
+// ---------------------------------------------------------------------------
+// Exclusions: ModSecurity v3 compares the exclusion with the target as written
+// (`RuleWithOperator::getFinalVars`, src/rule_with_operator.cc)
+// ---------------------------------------------------------------------------
+
+const ELEMENTS: &str = "XML:/*";
+const ATTRIBUTES: &str = "XML://@*";
+
+/// Rules reading `targets` with `excluded` left out, in every way SecLang has.
+fn exclusion_forms(targets: &str, excluded: &str) -> Vec<(&'static str, String)> {
+    let rule = |targets: &str| {
+        format!("SecRule {targets} \"@detectSQLi\" \"id:1,phase:2,deny,msg:'SQLi',tag:'attack-sqli'\"\n")
+    };
+    let ctl = |ctl: &str| format!("SecAction \"id:2,phase:1,pass,nolog,ctl:{ctl};{excluded}\"\n");
+    vec![
+        ("target list", rule(&format!("{targets}|!{excluded}"))),
+        (
+            "SecRuleUpdateTargetById",
+            rule(targets) + &format!("SecRuleUpdateTargetById 1 \"!{excluded}\"\n"),
+        ),
+        (
+            "SecRuleUpdateTargetByTag",
+            rule(targets) + &format!("SecRuleUpdateTargetByTag \"attack-sqli\" \"!{excluded}\"\n"),
+        ),
+        (
+            "SecRuleUpdateTargetByMsg",
+            rule(targets) + &format!("SecRuleUpdateTargetByMsg \"SQLi\" \"!{excluded}\"\n"),
+        ),
+        (
+            "ctl:ruleRemoveTargetById",
+            ctl("ruleRemoveTargetById=1") + &rule(targets),
+        ),
+        (
+            "ctl:ruleRemoveTargetByTag",
+            ctl("ruleRemoveTargetByTag=attack-sqli") + &rule(targets),
+        ),
+    ]
+}
+
+/// Whether a payload in an element, in an attribute and in an argument that
+/// is no XML is blocked.
+fn blocked_places(rules: &str) -> [bool; 3] {
+    let rules = format!("SecRuleEngine On\n{rules}");
+    let m = ModSecurity::from_string(&rules).expect("rules load");
+    let mut tx = m.new_transaction();
+    tx.process_uri("/api?q=1%27+OR+%271%27=%271", "GET", "HTTP/1.1")
+        .unwrap();
+    tx.process_request_headers().unwrap();
+    tx.process_request_body().unwrap();
+    [
+        blocks(&rules, format!("<o><q>{SQLI}</q></o>").as_bytes()),
+        blocks(&rules, format!("<o><q a=\"{SQLI}\"/></o>").as_bytes()),
+        tx.has_intervention(),
+    ]
+}
+
+#[test]
+fn an_excluded_xml_target_is_not_read() {
+    for target in [ELEMENTS, ATTRIBUTES] {
+        for (form, rules) in exclusion_forms(target, target) {
+            assert_eq!(blocked_places(&rules), [false; 3], "{form}: !{target}");
+        }
+    }
+}
+
+#[test]
+fn excluding_one_xml_target_keeps_the_others() {
+    let targets = "ARGS|XML:/*|XML://@*";
+    for (excluded, blocked) in [
+        (ELEMENTS, [false, true, true]),
+        (ATTRIBUTES, [true, false, true]),
+        ("ARGS", [true, true, false]),
+    ] {
+        for (form, rules) in exclusion_forms(targets, excluded) {
+            assert_eq!(blocked_places(&rules), blocked, "{form}: !{excluded}");
+        }
+    }
+}
+
+#[test]
+fn an_xml_target_exclusion_leaves_other_rules_alone() {
+    let other = "SecRule ARGS|XML:/*|XML://@* \"@detectSQLi\" \"id:3,phase:2,deny\"\n";
+    for target in [ELEMENTS, ATTRIBUTES] {
+        for (form, rules) in exclusion_forms(target, target) {
+            assert_eq!(
+                blocked_places(&(rules + other)),
+                [true; 3],
+                "{form}: !{target}"
+            );
+        }
+    }
+}

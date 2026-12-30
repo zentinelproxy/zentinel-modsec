@@ -164,7 +164,7 @@ impl<'a> VariableResolver<'a> {
     {
         if spec.exclusions.is_empty() {
             self.visit_variable(spec.name, &spec.selection, &mut visit);
-        } else {
+        } else if !spec.exclusions.iter().any(|e| e.names_target(spec)) {
             self.visit_variable(spec.name, &spec.selection, &mut |name, value| {
                 let excluded = spec
                     .exclusions

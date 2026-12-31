@@ -736,6 +736,32 @@ impl Transaction {
         &self.tx
     }
 
+    /// Apply a `ctl:` directive to this transaction, as a matching rule that
+    /// carries it does (`ctl:ruleRemoveById`, `ctl:ruleRemoveTargetById`,
+    /// `ctl:ruleEngine`, ...; [`CtlDirective::parse`] reads one).
+    ///
+    /// For an embedding application that keeps the exceptions of a site or a
+    /// path in its own configuration: it shares one compiled rule set and
+    /// applies them here, instead of compiling a rule set with `ctl:` rules
+    /// for each combination. Like a rule's `ctl:`, the directive holds from
+    /// the call on, for the phases that have not run yet, and ends with the
+    /// transaction. Call it before `process_request_headers` to cover the
+    /// whole request.
+    pub fn apply_control(&mut self, directive: CtlDirective) {
+        self.untouched = false;
+        self.apply_directive(directive);
+    }
+
+    /// One `ctl:` directive, from a rule or from the application.
+    fn apply_directive(&mut self, directive: CtlDirective) {
+        // v3 sets the variable with the action, so that later rules of the
+        // phase see it (`src/actions/ctl/`).
+        if let CtlDirective::RequestBodyProcessor(processor) = &directive {
+            self.request.body_processor.clone_from(processor);
+        }
+        self.controls.apply(directive);
+    }
+
     /// Get mutable TX collection.
     pub fn tx_mut(&mut self) -> &mut TxCollection {
         self.untouched = false;
@@ -1132,13 +1158,7 @@ impl Transaction {
                 // whether that rule blocks. The links' ctl held so far, then
                 // this rule's own.
                 for ctl in held_controls.into_iter().chain(&on_match.control_ops) {
-                    let directive = CtlDirective::parse(ctl);
-                    // v3 sets the variable with the action, so that later
-                    // rules of the phase see it (`src/actions/ctl/`).
-                    if let CtlDirective::RequestBodyProcessor(processor) = &directive {
-                        self.request.body_processor.clone_from(processor);
-                    }
-                    self.controls.apply(directive);
+                    self.apply_directive(CtlDirective::parse(ctl));
                 }
 
                 // Handle flow control

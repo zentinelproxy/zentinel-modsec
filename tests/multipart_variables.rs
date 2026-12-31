@@ -93,6 +93,46 @@ fn an_extended_filename_is_decoded_and_a_quoted_one_is_a_body_error() {
     assert_eq!(matched(&rules, &input), ["200002"]);
 }
 
+/// PHP takes a part for a file only by `filename=`: with whitespace before the
+/// `=` it reads a form field, which here would be a file no `ARGS` rule sees.
+/// ModSecurity v3 rejects whitespace on either side of the `=`, for `name` too.
+#[test]
+fn whitespace_beside_the_equals_sign_is_a_body_error() {
+    for disposition in [
+        r#"form-data; name="f"; filename ="a.txt""#,
+        "form-data; name=\"f\"; filename\t=\"a.txt\"",
+        r#"form-data; name="f"; filename= "a.txt""#,
+        "form-data; name=f; filename =a",
+        "form-data; name=f; filename* =utf-8''a",
+        // one parameter as it should be does not excuse the other
+        "form-data; name=f; filename =a; filename*=utf-8''a",
+        r#"form-data; name="filename="; filename ="a.txt""#,
+        r#"form-data; name ="f""#,
+        r#"form-data; name= "f"; filename="a.txt""#,
+    ] {
+        assert_eq!(
+            matched(STRICT, &body(disposition, "abc")),
+            ["200002"],
+            "{disposition}"
+        );
+    }
+    // A folded header has whitespace where the line broke; folding alone fails
+    // the strict check (MULTIPART_HEADER_FOLDING)
+    for disposition in [
+        "form-data; name=f; filename\r\n =a",
+        "form-data; name=f; filename=\r\n\ta",
+    ] {
+        assert_eq!(
+            matched(STRICT, &body(disposition, "abc")),
+            ["200002", "200003"],
+            "{disposition}"
+        );
+    }
+    // Whitespace between parameters, and in a value, is fine
+    let input = body("form-data ;\tname=\"f\" ;  filename=\"a = b.txt\"", "abc");
+    assert!(matched(STRICT, &input).is_empty());
+}
+
 /// ModSecurity v3 (`request_body_processor/multipart.cc`,
 /// `parse_content_disposition`) keys `MULTIPART_FILENAME_CHARSET` and
 /// `MULTIPART_FILENAME_LANGUAGE` by part name, and sets them only when the

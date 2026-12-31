@@ -261,6 +261,9 @@ struct Current {
     name: String,
     filename: Option<Vec<u8>>,
     filename_star: Option<Vec<u8>>,
+    /// Whitespace beside the `=` of `filename` or `filename*`, or of `name`
+    filename_space: bool,
+    name_space: bool,
     /// `filename*`'s charset and language, kept only from a
     /// Content-Disposition that parsed
     filename_charset: Option<String>,
@@ -552,6 +555,14 @@ impl<'a> Parser<'a> {
         if current.name.is_empty() {
             self.mp
                 .fail("Multipart: Content-Disposition header missing name field.");
+        } else if current.filename_space {
+            // A parser that looks for `filename=` finds no file name here and
+            // reads the part as a form field (PHP does)
+            self.mp
+                .fail("Multipart: Invalid Content-Disposition header (filename).");
+        } else if current.name_space {
+            self.mp
+                .fail("Multipart: Invalid Content-Disposition header (name).");
         }
     }
 
@@ -622,12 +633,21 @@ fn content_disposition(
             return Err(-4);
         }
         let param = &v[start..p];
+        let param_end = p;
         skip(&mut p);
         if p == v.len() || v[p] != b'=' {
             return Err(-13);
         }
         p += 1;
         skip(&mut p);
+        if p > param_end + 1 {
+            // more than the `=` itself
+            match param {
+                b"name" => part.name_space = true,
+                b"filename" | b"filename*" => part.filename_space = true,
+                _ => {}
+            }
+        }
         if p == v.len() {
             return Err(-6);
         }

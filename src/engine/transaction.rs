@@ -512,12 +512,15 @@ impl Transaction {
             // to inspect. An injection payload was blocked in a form body and
             // passed unexamined in a JSON body.
             self.process_json_body();
-        } else {
+        } else if ct_lower.starts_with("application/x-www-form-urlencoded") {
             self.request.parse_form_body();
-            if ct_lower.starts_with("application/x-www-form-urlencoded") {
-                self.request.body_processor = "URLENCODED".to_string();
-            }
+            self.request.body_processor = "URLENCODED".to_string();
         }
+        // Any other type, or none, is not a form: v3 calls
+        // `extractArguments("POST", ...)` only for `WWWFormUrlEncoded`
+        // (`Transaction::processRequestBody`, `src/transaction.cc`). Parsing it
+        // as one made arguments out of the bytes of an upload, split at every
+        // `&` and `=`, for the rules on ARGS to match.
 
         self.run_phase(Phase::RequestBody)?;
         Ok(())

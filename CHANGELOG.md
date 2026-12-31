@@ -9,6 +9,10 @@ pins (see [`docs/conformance.md`](docs/conformance.md)).
 
 ## [Unreleased]
 
+### Added
+
+- `Transaction::apply_control(CtlDirective)`: the embedding application applies a `ctl:` directive to one transaction itself, with the effect the directive has when a matching rule carries it (`ctl:ruleRemoveById`, `ctl:ruleRemoveByTag`, `ctl:ruleRemoveTargetById`, `ctl:ruleEngine`, `ctl:requestBodyProcessor`, ...). An application that keeps exceptions per site or per path in its own configuration can share one compiled rule set and apply them per request, instead of compiling a rule set with `ctl:` rules for each combination. A directive applied before `process_request_headers` covers the whole request, and the prepared initial state of phase 1 is not used for that transaction, because the directive may remove one of the rules it stands for.
+
 ### Changed
 
 - `\r` and `\n` at the start of an `@rx` pattern stay part of it, as in ModSecurity v3 (`src/operators/rx.cc`, #199). They were dropped, so `@rx \r\nQUIT` matched every `QUIT`. A rule with such a pattern matches fewer requests than before, and its negation more. In CRS these are 932301 and 932321 (paranoia level 3), which look for an SMTP or POP3 command after CRLF: they no longer fire on the same word after a bare LF or within a line.

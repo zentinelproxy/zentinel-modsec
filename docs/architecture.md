@@ -71,9 +71,10 @@ become `CompiledRule`s grouped by phase, in declaration order:
 
 **Transaction.** `ModSecurity::new_transaction()` creates one per request with
 a fresh `UNIQUE_ID` and an empty TX collection. Each `process_*` call runs one
-phase. Phase 2 first runs a request body processor: multipart, XML or JSON by
-`Content-Type`, otherwise form decoding, unless `ctl:requestBodyProcessor`
-forced one or `ctl:requestBodyAccess=Off` turned it off. `REQUEST_BODY` always
+phase. Phase 2 first runs a request body processor: multipart, XML, JSON or
+form decoding by `Content-Type`, and none for any other type, unless
+`ctl:requestBodyProcessor` forced one or `ctl:requestBodyAccess=Off` turned it
+off. `REQUEST_BODY` always
 holds the raw body.
 
 **A phase** (`Transaction::run_phase`) walks the phase's rules in order. It

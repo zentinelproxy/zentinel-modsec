@@ -250,6 +250,12 @@ fn run_stage(m: &ModSecurity, input: &Input) -> Vec<String> {
         if !has("Accept") {
             let _ = tx.add_request_header("Accept", "*/*");
         }
+        // A body without a declared type is sent as a form (go-ftw,
+        // `ftwhttp/request.go`). The engine reads arguments from a form body
+        // only, as v3 does, so the tests that post arguments this way need it.
+        if !body.is_empty() && !has("Content-Type") {
+            let _ = tx.add_request_header("Content-Type", "application/x-www-form-urlencoded");
+        }
         if !body.is_empty() && !has("Content-Length") {
             let _ = tx.add_request_header("Content-Length", &body.len().to_string());
         }
